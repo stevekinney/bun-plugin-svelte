@@ -27,12 +27,12 @@ jobs:
       - name: Setup Node
         uses: actions/setup-node@v7
         with:
-          node-version: '22'
+          node-version: '26'
           registry-url: 'https://registry.npmjs.org'
 
-      # Trusted publishing (OIDC) requires npm >= 11.5.1, newer than the npm
-      # bundled with Node 22. Without this the publish fails at the very end
-      # of a release run, after every check has already passed.
+      # Trusted publishing (OIDC) requires npm >= 11.5.1. Node 26 bundles npm
+      # 11.21, which meets that; this step keeps the publish on the latest npm
+      # rather than whatever the runner's Node release happened to bundle.
       - name: Upgrade npm for trusted publishing
         run: npm install -g npm@latest
 
