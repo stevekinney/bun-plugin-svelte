@@ -22,7 +22,7 @@ jobs:
         uses: oven-sh/setup-bun@v2
         with:
           # Pinned for reproducibility; bump deliberately (or via Dependabot).
-          bun-version: 1.4.0
+          bun-version: 1.4.5
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
