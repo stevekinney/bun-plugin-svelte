@@ -1,7 +1,12 @@
-import { compile } from 'svelte/compiler';
+import { compile, parse } from 'svelte/compiler';
 
 import { forwardWarnings, mapCompileError } from './errors.js';
-import type { CssMode, GenerationSide, SvelteOptions } from './options.js';
+import {
+  shouldScopeEveryElement,
+  type CssMode,
+  type GenerationSide,
+  type SvelteOptions,
+} from './options.js';
 import type { VirtualCssRegistry } from './virtual-css.js';
 
 /** Everything a single `.svelte` compilation needs, resolved ahead of time. */
@@ -57,15 +62,18 @@ export async function compileComponent(
 
   let result;
   try {
-    result = compile(source, {
-      ...compilerOptions,
-      ...(warningFilter === undefined ? {} : { warningFilter }),
-      filename,
-      generate: side,
-      css: cssMode === 'injected' ? 'injected' : 'external',
-      dev,
-      hmr,
-    });
+    result = compile(
+      shouldScopeEveryElement(side, hmr, cssMode) ? withScopeSelector(source) : source,
+      {
+        ...compilerOptions,
+        ...(warningFilter === undefined ? {} : { warningFilter }),
+        filename,
+        generate: side,
+        css: cssMode === 'injected' ? 'injected' : 'external',
+        dev,
+        hmr,
+      },
+    );
   } catch (error) {
     throw mapCompileError(error, path);
   }
@@ -80,4 +88,23 @@ export async function compileComponent(
   }
 
   return { contents, loader: 'js' };
+}
+
+/**
+ * Append an empty universal rule (` *{}`) to the end of the component's
+ * `<style>` block, on the line of its closing tag so no line number moves.
+ * The block is located with Svelte's parser rather than by searching for
+ * `</style>`, which a script string could contain. A component with no style
+ * block, or one the parser rejects (the compiler reports that properly), comes
+ * back unchanged.
+ */
+export function withScopeSelector(source: string): string {
+  let end: unknown;
+  try {
+    end = parse(source, { modern: true }).css?.content.end;
+  } catch {
+    return source;
+  }
+
+  return typeof end === 'number' ? `${source.slice(0, end)} *{}${source.slice(end)}` : source;
 }

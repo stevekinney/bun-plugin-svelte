@@ -1,6 +1,10 @@
 import { describe, expect, it, spyOn } from 'bun:test';
 
-import { compileComponent, type ComponentCompileParameters } from './compile-component.js';
+import {
+  compileComponent,
+  withScopeSelector,
+  type ComponentCompileParameters,
+} from './compile-component.js';
 import { rejectionMessage } from '../test/compiler-helpers.js';
 import { createVirtualCssRegistry } from './virtual-css.js';
 
@@ -206,5 +210,94 @@ describe('compileComponent', () => {
     );
 
     expect(message).toMatch(/^Error: \/app\/broken\.svelte:\d+:\d+: /);
+  });
+
+  describe('CSS-only edits under HMR', () => {
+    const base = `<script>let n = $state(0);</script>
+<button onclick={() => n++}>{n}</button>
+<style>
+  button { color: red; }
+</style>
+`;
+    // Add a selector for an element that had no styles before.
+    const withNewSelector = (source: string) =>
+      source
+        .replace('<button', '<p>hi</p>\n<button')
+        .replace('</style>', '  p { margin: 0; }\n</style>');
+    const withNewValue = (source: string) => source.replace('red', 'blue');
+
+    async function javascriptFor(source: string, overrides: Partial<ComponentCompileParameters>) {
+      const result = await compileComponent(source, '/app/x.svelte', parameters(overrides));
+      return result.contents.replace(/\nimport "bun-svelte:[^"]+";$/, '');
+    }
+
+    it('keeps the JavaScript identical when a selector for an unstyled element is added', async () => {
+      const options = { side: 'client', hmr: true, cssMode: 'external' } as const;
+      const before = await javascriptFor(base.replace('<button', '<p>hi</p>\n<button'), options);
+      const after = await javascriptFor(withNewSelector(base), options);
+
+      expect(after).toBe(before);
+    });
+
+    it('keeps the JavaScript identical when a property value changes', async () => {
+      const options = { side: 'client', hmr: true, cssMode: 'external' } as const;
+
+      expect(await javascriptFor(withNewValue(base), options)).toBe(
+        await javascriptFor(base, options),
+      );
+    });
+
+    it('still extracts the new CSS', async () => {
+      const cssRegistry = createVirtualCssRegistry();
+      const result = await compileComponent(
+        withNewSelector(base),
+        '/app/x.svelte',
+        parameters({ side: 'client', hmr: true, cssMode: 'external', cssRegistry }),
+      );
+
+      const specifier = result.contents.match(/import "(bun-svelte:[^"]+)";/)![1]!;
+      const css = String(cssRegistry.load(specifier).contents);
+      expect(css).toContain('margin: 0');
+      expect(css).toContain('color: red');
+    });
+
+    it.each([
+      ['without HMR', { side: 'client', hmr: false, cssMode: 'external' }],
+      ['for the server', { side: 'server', hmr: true, cssMode: 'external' }],
+      ['with injected CSS', { side: 'client', hmr: true, cssMode: 'injected' }],
+      ['with CSS discarded', { side: 'client', hmr: true, cssMode: 'none' }],
+    ] as const)('leaves the source alone %s', async (_name, options) => {
+      const before = await javascriptFor(base.replace('<button', '<p>hi</p>\n<button'), options);
+      const after = await javascriptFor(withNewSelector(base), options);
+
+      // Without the injection the new selector adds the scoping class to <p>.
+      expect(after).not.toBe(before);
+    });
+  });
+});
+
+describe('withScopeSelector', () => {
+  it('appends an empty universal rule inside the style block, on the same line', () => {
+    const source = '<p>x</p>\n<style>\n  p { color: red; }\n</style>\n';
+
+    expect(withScopeSelector(source)).toBe(
+      '<p>x</p>\n<style>\n  p { color: red; }\n *{}</style>\n',
+    );
+  });
+
+  it('leaves a component without styles unchanged', () => {
+    expect(withScopeSelector('<p>x</p>')).toBe('<p>x</p>');
+  });
+
+  it('does not touch a script that merely mentions a closing style tag', () => {
+    const source = '<script>const text = "</style>";</script>\n<p>{text}</p>';
+
+    expect(withScopeSelector(source)).toBe(source);
+  });
+
+  it('leaves source the parser rejects for the compiler to report', () => {
+    const source = '<p>{</p>\n<style>p { color: red; }</style>';
+
+    expect(withScopeSelector(source)).toBe(source);
   });
 });
