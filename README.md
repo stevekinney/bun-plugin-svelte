@@ -251,8 +251,6 @@ sveltePlugin({
 
 In `'external'` mode (the default) the plugin registers each component's extracted CSS as a virtual `bun-svelte:*.css` module and appends an import to the compiled JS; Bun bundles it into a real `.css` artifact (and the dev server serves it as a stylesheet). Server compiles never emit CSS imports—SSR output has nowhere to load a stylesheet from. Under the runtime `Bun.plugin()` loader, which supports no CSS loader at all, external mode degrades to `'none'` automatically.
 
-With HMR on (the dev server, or `hmr: true`), client components in `'external'` mode get one extra, empty rule appended to their `<style>` block: `.svelte-xyz{}`, which is harmless in the stylesheet. Svelte only adds a component's scoping class to elements that some selector can match, so without it, writing a selector for an element that had no styles changes the component's JavaScript as well as its CSS. With it, every element already carries the class, and an edit confined to the `<style>` block leaves the compiled JavaScript identical. Nothing changes for production builds, server compiles, or the other CSS modes.
-
 In `'injected'` mode the compiled JS delivers its own styles—appended to the document at runtime on the client, and collected into `render()`'s `head` during SSR. This makes `'injected'` the right choice for SSR-only deployments that never ship a client stylesheet.
 
 In `'none'` mode components compile with scoped class names but the CSS is discarded entirely—for component libraries whose stylesheets are built and shipped out of band (per-component CSS sidecars, a design-system cascade), where an auto-emitted stylesheet would duplicate rules.

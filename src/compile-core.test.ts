@@ -4,7 +4,6 @@ import {
   deserializeError,
   runComponentCompile,
   serializeError,
-  withScopeSelector,
   type ComponentCompileJob,
 } from './compile-core.js';
 import { isSvelteCompileError } from './errors.js';
@@ -15,7 +14,6 @@ function job(source: string, overrides: Partial<ComponentCompileJob> = {}): Comp
     side: 'client',
     dev: false,
     hmr: false,
-    scopeEveryElement: false,
     css: 'external',
     filename: '/app/example.svelte',
     compilerOptions: undefined,
@@ -55,16 +53,6 @@ describe('runComponentCompile', () => {
     );
 
     expect(outcome.ok && outcome.code).toContain('$.FILENAME');
-  });
-
-  it('makes every element match the scoping class when asked', () => {
-    const source = '<p>one</p><span>two</span><style>p { color: red; }</style>';
-
-    const plain = runComponentCompile(job(source));
-    const scoped = runComponentCompile(job(source, { scopeEveryElement: true }));
-
-    expect(plain.ok && plain.code).not.toBe(scoped.ok && scoped.code);
-    expect(scoped.ok && scoped.css).toContain('*');
   });
 
   it('returns a failed outcome with the error flattened instead of throwing', () => {
@@ -128,31 +116,5 @@ describe('serializeError and deserializeError', () => {
       code: 'some_code',
       start: { line: 2, column: 3 },
     });
-  });
-});
-
-describe('withScopeSelector', () => {
-  it('appends an empty universal rule inside the style block, on the same line', () => {
-    const source = '<p>x</p>\n<style>\n  p { color: red; }\n</style>\n';
-
-    expect(withScopeSelector(source)).toBe(
-      '<p>x</p>\n<style>\n  p { color: red; }\n *{}</style>\n',
-    );
-  });
-
-  it('leaves a component without styles unchanged', () => {
-    expect(withScopeSelector('<p>x</p>')).toBe('<p>x</p>');
-  });
-
-  it('does not touch a script that merely mentions a closing style tag', () => {
-    const source = '<script>const text = "</style>";</script>\n<p>{text}</p>';
-
-    expect(withScopeSelector(source)).toBe(source);
-  });
-
-  it('leaves source the parser rejects for the compiler to report', () => {
-    const source = '<p>{</p>\n<style>p { color: red; }</style>';
-
-    expect(withScopeSelector(source)).toBe(source);
   });
 });

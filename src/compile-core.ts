@@ -1,4 +1,4 @@
-import { compile, parse, type Warning } from 'svelte/compiler';
+import { compile, type Warning } from 'svelte/compiler';
 
 import { isRecord } from './errors.js';
 import type { GenerationSide, SvelteOptions } from './options.js';
@@ -14,8 +14,6 @@ export type ComponentCompileJob = {
   side: GenerationSide;
   dev: boolean;
   hmr: boolean;
-  /** Append the empty universal rule that makes every element carry its scoping class. See {@link withScopeSelector}. */
-  scopeEveryElement: boolean;
   /** `'injected'` keeps styles in the JavaScript; anything else extracts them. */
   css: 'injected' | 'external';
   filename: string;
@@ -110,32 +108,13 @@ export function deserializeError(serialized: SerializedError): unknown {
 }
 
 /**
- * Append an empty universal rule (` *{}`) to the end of the component's
- * `<style>` block, on the line of its closing tag so no line number moves.
- * The block is located with Svelte's parser rather than by searching for
- * `</style>`, which a script string could contain. A component with no style
- * block, or one the parser rejects (the compiler reports that properly), comes
- * back unchanged.
- */
-export function withScopeSelector(source: string): string {
-  let end: unknown;
-  try {
-    end = parse(source, { modern: true }).css?.content.end;
-  } catch {
-    return source;
-  }
-
-  return typeof end === 'number' ? `${source.slice(0, end)} *{}${source.slice(end)}` : source;
-}
-
-/**
  * Compile one component and return plain data, never throwing. This is the
  * single compile path: the main thread runs it for small builds, and the
  * worker shell runs it for the rest, so both produce identical output.
  */
 export function runComponentCompile(job: ComponentCompileJob): ComponentCompileOutcome {
   try {
-    const result = compile(job.scopeEveryElement ? withScopeSelector(job.source) : job.source, {
+    const result = compile(job.source, {
       ...job.compilerOptions,
       filename: job.filename,
       generate: job.side,
