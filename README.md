@@ -299,6 +299,7 @@ await Bun.build({
 ```
 
 - `createSvelteCompiler(options, builder)` validates `options` (a `TypeError` for an invalid one) and reads `builder.config`: its `target` helps pick the side, and a missing `config`—the runtime `Bun.plugin()` loader—degrades `'external'` CSS to `'none'`, exactly as `sveltePlugin` does.
+- Errors from your `preprocess`, `transform`, and `css` functions are wrapped as `<path>: <hook> hook failed: <message>` (original error as `cause`), whatever they throw; Svelte's own compile errors pass through unwrapped with their positions. A `css` function returning an invalid mode throws a `TypeError` naming the file.
 - `compileComponent(request)` and `compileModule(request)` take `{ path, source?, side?, hmr? }`. Bun's `OnLoadArgs` satisfies that, dev-server hints included; pass `source` to compile text you already have instead of reading `path`. They return `{ contents, loader: 'js' }` for `onLoad` to return, run `preprocess` and `transform`, and throw the same errors the plugin does.
 - `registerVirtualCss(builder)` registers the `onResolve` and `onLoad` that serve external CSS. Call it once; skip it only when you never use `'external'` mode.
 - `runeModuleFilter` is the regular expression the plugin uses to recognize rune modules.
