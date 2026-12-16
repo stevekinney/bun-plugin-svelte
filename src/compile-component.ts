@@ -1,5 +1,8 @@
+import type { Warning } from 'svelte/compiler';
+
 import {
   deserializeError,
+  restoreWarning,
   runComponentCompile,
   type ComponentCompileJob,
   type ComponentCompileOutcome,
@@ -86,13 +89,7 @@ export async function compileComponent(
   });
   if (!outcome.ok) throw mapCompileError(deserializeError(outcome.error), path);
 
-  // `warningFilter` is a function, which cannot cross into a worker, so it
-  // runs here over the compiler's plain warnings: the same warnings in the
-  // same order that Svelte would have filtered itself.
-  forwardWarnings(
-    warningFilter === undefined ? outcome.warnings : outcome.warnings.filter(warningFilter),
-    path,
-  );
+  forwardWarnings(filterWarnings(outcome.warnings, warningFilter, path), path);
 
   let contents = transformCode === undefined ? outcome.code : await transformCode(outcome.code);
   const emitCss = cssMode === 'external' && side !== 'server';
@@ -102,4 +99,22 @@ export async function compileComponent(
   }
 
   return { contents, loader: 'js' };
+}
+
+/**
+ * `warningFilter` is a function, which cannot cross into a worker, so it runs
+ * here over the compiler's warnings: the same warnings in the same order that
+ * Svelte would have filtered itself. A throw maps like any other compile failure.
+ */
+function filterWarnings(
+  warnings: Warning[],
+  warningFilter: SvelteOptions['warningFilter'],
+  path: string,
+): Warning[] {
+  try {
+    const restored = warnings.map(restoreWarning);
+    return warningFilter === undefined ? restored : restored.filter(warningFilter);
+  } catch (error) {
+    throw mapCompileError(error, path);
+  }
 }

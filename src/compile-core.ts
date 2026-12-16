@@ -42,6 +42,39 @@ export type ComponentCompileOutcome =
     }
   | { ok: false; error: SerializedError };
 
+/**
+ * Give a warning's plain fields back the methods a clone drops: `toString` and
+ * `toJSON`, copied from the compiler's own `CompileDiagnostic`, so a
+ * `warningFilter` can still call `String(warning)` or `JSON.stringify(warning)`.
+ * Applied on the main thread to every compile, in-process or not, so a filter
+ * receives the same kind of object either way.
+ */
+export function restoreWarning(plain: Warning): Warning {
+  const warning: Warning = { ...plain };
+
+  Object.defineProperties(warning, {
+    toString: {
+      value(this: Warning): string {
+        let out = `${this.code}: ${this.message}`;
+        if (this.filename) {
+          out += `\n${this.filename}`;
+          if (this.start) out += `:${this.start.line}:${this.start.column}`;
+        }
+        if (this.frame) out += `\n${this.frame}`;
+        return out;
+      },
+    },
+    toJSON: {
+      value(this: Warning) {
+        const { code, message, filename, start, end, position, frame } = this;
+        return { code, message, filename, start, end, position, frame };
+      },
+    },
+  });
+
+  return warning;
+}
+
 /** Flatten a thrown value into plain data. */
 export function serializeError(error: unknown): SerializedError {
   if (!isRecord(error)) {

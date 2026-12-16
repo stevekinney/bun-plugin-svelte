@@ -216,10 +216,11 @@ A component compiles in-process, not in a worker, when any of these holds:
 
 - `workers` is `false`.
 - Fewer than 32 components are being compiled at once. Bun starts every import of a module together, so that is the size of a build, and below it starting workers costs about what the parallelism saves. A dev-server edit of one file never uses workers.
+- The machine has fewer than three hardware threads. One worker beside the main thread adds no parallelism and still pays to load the compiler, so a 1- or 2-thread machine (a small CI runner or container) compiles in-process.
 - `compilerOptions` contains a function (`cssHash`, or `runes` or `customElement` given as functions). Svelte calls those during compilation and a function cannot be sent to a worker.
 - A worker fails, for instance because its script is missing. The plugin prints one warning, finishes that build in-process, and does not start the workers again in that process.
 
-Rune modules (`.svelte.js`, `.svelte.ts`) always compile in-process. The plugin-level functions—`compileFilename`, `warningFilter`, `css`, `preprocess`, and `transform`—always run on the main thread, around the worker's compile, so they are free to use closures and they do not disable the pool. Output, warnings, and error messages are identical either way.
+Rune modules (`.svelte.js`, `.svelte.ts`) always compile in-process. The plugin-level functions—`compileFilename`, `warningFilter`, `css`, `preprocess`, and `transform`—always run on the main thread, around the worker's compile, so they are free to use closures and they do not disable the pool. Output, warnings, and error messages are identical either way. One difference is by design: a `warningFilter` receives each warning as a plain object that carries Svelte's `toString` and `toJSON` but is not an instance of Svelte's internal warning class, on the main thread as well as in workers.
 
 The pool is shared by every plugin in the process, uses at most three workers, and never keeps the process alive: a build script or a `bun test` run exits on its own when its work is done. On an 8-vCPU machine a 200-component build took roughly a quarter less time with the pool; the benchmark and its raw numbers are in the pull request that added it. Under `Bun.plugin()` in a test run the same rules apply, so a suite that imports 32 or more components at once is compiled in workers too.
 

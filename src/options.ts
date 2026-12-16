@@ -427,9 +427,19 @@ export function shouldCompileInWorker(
 }
 
 /**
+ * Fewest workers worth starting. One worker adds no parallelism over the main
+ * thread, yet still pays for loading the compiler, warming its JIT and passing
+ * messages, so a pool smaller than this is slower than compiling in-process.
+ */
+export const MINIMUM_WORKERS = 2;
+
+/**
  * Worker count for a machine with `parallelism` hardware threads: leave one for
- * the main thread, at most {@link MAXIMUM_WORKERS}.
+ * the main thread, at most {@link MAXIMUM_WORKERS}. Returns 0 (no pool, compile
+ * in-process) when fewer than {@link MINIMUM_WORKERS} would fit, which is any
+ * machine with fewer than three hardware threads.
  */
 export function resolvePoolSize(parallelism: number): number {
-  return Math.max(1, Math.min(parallelism - 1, MAXIMUM_WORKERS));
+  const size = Math.min(parallelism - 1, MAXIMUM_WORKERS);
+  return size < MINIMUM_WORKERS ? 0 : size;
 }

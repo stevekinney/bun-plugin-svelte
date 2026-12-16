@@ -198,6 +198,20 @@ describe('createCompilePool with a fake worker', () => {
     expect(failures).toHaveLength(1);
   });
 
+  it('declines every job and starts no worker when the size is zero', async () => {
+    const pool = createCompilePool({
+      size: 0,
+      workerUrl: new URL('file:///unused.js'),
+      createWorker: () => {
+        throw new Error('no worker should start');
+      },
+    });
+
+    await pool.warm();
+
+    expect(pool.run(job)).toBeUndefined();
+  });
+
   it('runs without a failure listener', () => {
     const pool = createCompilePool({
       size: 1,

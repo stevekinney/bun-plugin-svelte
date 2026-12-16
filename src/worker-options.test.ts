@@ -71,12 +71,13 @@ describe('shouldCompileInWorker', () => {
 
 describe('resolvePoolSize', () => {
   it('leaves one thread for the main thread and caps the pool', () => {
-    expect(resolvePoolSize(2)).toBe(1);
     expect(resolvePoolSize(3)).toBe(2);
+    expect(resolvePoolSize(4)).toBe(3);
     expect(resolvePoolSize(64)).toBe(MAXIMUM_WORKERS);
   });
 
-  it('always runs at least one worker', () => {
-    expect(resolvePoolSize(1)).toBe(1);
+  it('starts no workers where fewer than two would run beside the main thread', () => {
+    expect(resolvePoolSize(1)).toBe(0);
+    expect(resolvePoolSize(2)).toBe(0);
   });
 });

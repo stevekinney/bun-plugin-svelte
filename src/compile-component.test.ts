@@ -137,6 +137,51 @@ describe('compileComponent', () => {
     expect(warn).not.toHaveBeenCalled();
   });
 
+  it('gives warningFilter warnings that still format with String()', async () => {
+    const warn = spyOn(console, 'warn').mockImplementation(() => {});
+    const source = await readFixture('warning.svelte');
+    const seen: string[] = [];
+
+    await compileComponent(
+      source,
+      '/app/warning.svelte',
+      parameters({
+        warningFilter: (warning) => {
+          const formattable: { toString(): string } = warning;
+          seen.push(formattable.toString(), JSON.stringify(warning));
+          return false;
+        },
+      }),
+    );
+
+    expect(warn).not.toHaveBeenCalled();
+    expect(seen).toHaveLength(2);
+    expect(seen[0]).toStartWith('a11y_missing_attribute: ');
+    expect(seen[0]).toContain('/app/counter.svelte:');
+    expect(JSON.parse(seen[1]!).code).toBe('a11y_missing_attribute');
+  });
+
+  it('maps an error thrown by warningFilter like a compile error', async () => {
+    const source = await readFixture('warning.svelte');
+
+    const [result] = await Promise.allSettled([
+      compileComponent(
+        source,
+        '/app/warning.svelte',
+        parameters({
+          warningFilter: () => {
+            throw 'filter blew up';
+          },
+        }),
+      ),
+    ]);
+
+    expect(result.status).toBe('rejected');
+    const reason = (result as PromiseRejectedResult).reason;
+    expect(reason).toBeInstanceOf(Error);
+    expect(reason.message).toBe('filter blew up');
+  });
+
   it('injected mode self-injects styles instead of importing CSS', async () => {
     const source = await readFixture('counter.svelte');
 
