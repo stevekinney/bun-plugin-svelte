@@ -24,6 +24,76 @@ export type GenerationSide = 'client' | 'server';
  */
 export type CssMode = 'injected' | 'external' | 'none';
 
+/** Which kind of source is being compiled: a `.svelte` component or a `.svelte.(js|ts)` rune module. */
+export type CompileKind = 'component' | 'module';
+
+/**
+ * Compiler options the plugin owns. Each maps to the top-level plugin option
+ * that controls it, so a misplaced key can be answered with a pointer to the
+ * right place.
+ */
+const PLUGIN_OWNED_COMPILER_OPTIONS = {
+  filename: 'compileFilename',
+  generate: 'generate',
+  css: 'css',
+  dev: 'dev',
+  hmr: 'hmr',
+} as const;
+
+/**
+ * Svelte's `CompileOptions` minus the keys the plugin owns (`filename`,
+ * `generate`, `css`, `dev`, `hmr` — set them through the top-level options).
+ * Written with `Omit` over Svelte's own type, so fields added in newer Svelte
+ * releases flow through without a plugin release.
+ */
+export type SvelteCompilerOptions = Omit<
+  CompileOptions,
+  keyof typeof PLUGIN_OWNED_COMPILER_OPTIONS
+>;
+
+/** What a per-file `css` function is told about the file being compiled. */
+export type CssContext = {
+  /** Absolute path of the source file. */
+  path: string;
+  /** The filename handed to the Svelte compiler, after `compileFilename`. */
+  filename: string;
+  /** The side being generated. */
+  side: GenerationSide;
+};
+
+/** What a `preprocess` hook is told about the file being compiled. */
+export type PreprocessContext = CssContext & { kind: CompileKind };
+
+/** What a `transform` hook is told about the file being compiled. */
+export type TransformContext = PreprocessContext & {
+  /** The effective dev flag for this compile. */
+  dev: boolean;
+};
+
+/**
+ * Runs before compiling (and, for `.svelte.ts` modules, before TypeScript is
+ * transpiled). Return a replacement source, or `undefined` to keep it. Throw
+ * to fail the build for this file.
+ */
+export type PreprocessHook = (
+  source: string,
+  context: PreprocessContext,
+) => string | undefined | Promise<string | undefined>;
+
+/**
+ * Runs on the compiled JavaScript. Return replacement code, or `undefined` to
+ * keep it. For components in `'external'` CSS mode the plugin appends the
+ * virtual stylesheet import _after_ this hook, so the hook never sees it and
+ * cannot drop it.
+ */
+export type TransformHook = (
+  code: string,
+  context: TransformContext,
+) => string | undefined | Promise<string | undefined>;
+
+/** A CSS mode, or a function choosing one per file. */
+export type CssOption = CssMode | ((context: CssContext) => CssMode);
+
 /**
  * Extra fields Bun's fullstack dev server adds to `onLoad` arguments. They are
  * not part of the public `bun-types` surface, so every read goes through this
@@ -45,8 +115,12 @@ export type SvelteOptions = {
    * the compiler and runtime disagree and crash SSR.
    */
   dev?: boolean;
-  /** CSS delivery mode. Defaults to `'external'`. */
-  css?: CssMode;
+  /**
+   * CSS delivery mode, or a function choosing one per file. Defaults to
+   * `'external'`. Under the runtime `Bun.plugin()` loader, an `'external'`
+   * result — fixed or from the function — degrades to `'none'`.
+   */
+  css?: CssOption;
   /** Force HMR glue on or off. Defaults to the dev-server-supplied flag, else `dev` — and never applies to server compiles. */
   hmr?: boolean;
   /**
@@ -62,11 +136,21 @@ export type SvelteOptions = {
    */
   warningFilter?: (warning: Warning) => boolean;
   /**
-   * Passed through to `svelte/compiler` for component compiles only —
-   * `compileModule` accepts none of these fields (rune modules are always in
-   * runes mode and have no markup for `customElement`/`namespace` to affect).
+   * Passed through to `svelte/compiler`: every `CompileOptions` field except
+   * the ones the plugin owns (`filename`, `generate`, `css`, `dev`, `hmr`),
+   * which are rejected with a `TypeError` naming the option to use instead.
+   * Rune modules receive the subset `compileModule` understands: `rootDir`
+   * and `experimental`.
+   *
+   * Set `rootDir` when builds run from different working directories:
+   * Svelte hashes scoped-CSS class names from the filename relative to it,
+   * and it defaults to `process.cwd()`.
    */
-  compilerOptions?: Pick<CompileOptions, 'customElement' | 'runes' | 'namespace'>;
+  compilerOptions?: SvelteCompilerOptions;
+  /** Rewrite a file's source before it is compiled. See {@link PreprocessHook}. */
+  preprocess?: PreprocessHook;
+  /** Rewrite compiled JavaScript before it is returned. See {@link TransformHook}. */
+  transform?: TransformHook;
 };
 
 function isGenerationSide(value: unknown): value is GenerationSide {
@@ -75,6 +159,10 @@ function isGenerationSide(value: unknown): value is GenerationSide {
 
 function isCssMode(value: unknown): value is CssMode {
   return value === 'injected' || value === 'external' || value === 'none';
+}
+
+function isCssOption(value: unknown): value is CssOption {
+  return isCssMode(value) || typeof value === 'function';
 }
 
 function isBoolean(value: unknown): value is boolean {
@@ -87,11 +175,16 @@ function isFunction(value: unknown): value is (path: string) => string {
 
 const OPTION_VALIDATORS = {
   generate: { isValid: isGenerationSide, expected: "'client' or 'server'" },
-  css: { isValid: isCssMode, expected: "'injected', 'external', or 'none'" },
+  css: {
+    isValid: isCssOption,
+    expected: "'injected', 'external', 'none', or a function returning one of them",
+  },
   dev: { isValid: isBoolean, expected: 'a boolean' },
   hmr: { isValid: isBoolean, expected: 'a boolean' },
   compileFilename: { isValid: isFunction, expected: 'a function' },
   warningFilter: { isValid: isFunction, expected: 'a function' },
+  preprocess: { isValid: isFunction, expected: 'a function' },
+  transform: { isValid: isFunction, expected: 'a function' },
 } as const;
 
 /**
@@ -107,7 +200,32 @@ export function validateOptions(options: unknown): asserts options is SvelteOpti
   for (const [field, { isValid, expected }] of Object.entries(OPTION_VALIDATORS)) {
     const value = options[field];
     if (value !== undefined && !isValid(value)) {
-      throw new TypeError(`options.${field} must be ${expected}, got ${JSON.stringify(value)}`);
+      throw new TypeError(`options.${field} must be ${expected}, got ${describeValue(value)}`);
+    }
+  }
+
+  validateCompilerOptions(options['compilerOptions']);
+}
+
+/** Render a value for an error message; `JSON.stringify` alone yields `undefined` for functions. */
+function describeValue(value: unknown): string {
+  return JSON.stringify(value) ?? String(value);
+}
+
+function validateCompilerOptions(compilerOptions: unknown): void {
+  if (compilerOptions === undefined) return;
+
+  if (!isRecord(compilerOptions) || Array.isArray(compilerOptions)) {
+    throw new TypeError(
+      `options.compilerOptions must be an object, got ${Array.isArray(compilerOptions) ? 'array' : describeValue(compilerOptions)}`,
+    );
+  }
+
+  for (const [key, option] of Object.entries(PLUGIN_OWNED_COMPILER_OPTIONS)) {
+    if (key in compilerOptions) {
+      throw new TypeError(
+        `options.compilerOptions.${key} is managed by the plugin; use options.${option} instead`,
+      );
     }
   }
 }
@@ -166,6 +284,47 @@ export function resolveHmr(
 /** Apply the `compileFilename` rewrite hook, defaulting to the path unchanged. */
 export function resolveCompileFilename(options: SvelteOptions, path: string): string {
   return options.compileFilename === undefined ? path : options.compileFilename(path);
+}
+
+/**
+ * Resolve the CSS mode for one file: the `css` option (calling it when it is a
+ * function), validated, with `'external'` degraded to `'none'` when the host
+ * has no CSS loader (the runtime `Bun.plugin()` builder). An invalid function
+ * result throws an error naming the file.
+ */
+export function resolveCssMode(
+  options: SvelteOptions,
+  context: CssContext,
+  hasCssLoader: boolean,
+): CssMode {
+  const option = options.css ?? 'external';
+  const mode = typeof option === 'function' ? option(context) : option;
+
+  if (!isCssMode(mode)) {
+    throw new TypeError(
+      `options.css returned ${describeValue(mode)} for ${context.path}; expected 'injected', 'external', or 'none'`,
+    );
+  }
+
+  return mode === 'external' && !hasCssLoader ? 'none' : mode;
+}
+
+/**
+ * The subset of `compilerOptions` that `compileModule` understands. Picked at
+ * runtime rather than typed against `ModuleCompileOptions` so the package
+ * still type-checks against Svelte versions that predate a given field.
+ */
+export function moduleCompilerOptions(
+  compilerOptions: SvelteOptions['compilerOptions'],
+): Record<string, unknown> {
+  const picked: Record<string, unknown> = {};
+  if (compilerOptions === undefined) return picked;
+
+  for (const key of ['rootDir', 'experimental'] as const) {
+    if (compilerOptions[key] !== undefined) picked[key] = compilerOptions[key];
+  }
+
+  return picked;
 }
 
 /** Short, stable, filename-safe hash used to disambiguate virtual CSS specifiers. */

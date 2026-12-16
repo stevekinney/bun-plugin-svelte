@@ -80,6 +80,17 @@ export function mapTranspileError(error: unknown, path: string): Error {
   return new Error(`${path}: TypeScript transpile failed: ${message}`, { cause: error });
 }
 
+/**
+ * Wrap a value thrown by a user-supplied `css`, `preprocess`, or `transform`
+ * hook in an `Error` naming the hook and the file, so the build failure says
+ * which file the hook rejected. The original error is preserved as `cause`.
+ */
+export function mapHookError(error: unknown, hook: string, path: string): Error {
+  const message = error instanceof Error ? error.message : String(error);
+
+  return new Error(`${path}: ${hook} hook failed: ${message}`, { cause: error });
+}
+
 /** Print compiler warnings with file positions; Bun's plugin API has no warnings channel. */
 export function forwardWarnings(warnings: readonly SvelteWarning[], path: string): void {
   for (const warning of warnings) {

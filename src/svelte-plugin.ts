@@ -1,22 +1,7 @@
-import type { BuildConfig, BunPlugin, OnLoadArgs, PluginBuilder } from 'bun';
+import type { BunPlugin, OnLoadArgs, PluginBuilder } from 'bun';
 
-import { compileComponent } from './compile-component.js';
-import { compileRuneModule } from './compile-module.js';
-import {
-  resolveCompileFilename,
-  resolveDev,
-  resolveHmr,
-  resolveSide,
-  runeModuleFilter,
-  validateOptions,
-  type DevServerHints,
-  type SvelteOptions,
-} from './options.js';
-import {
-  createVirtualCssRegistry,
-  stripNamespacePrefix,
-  VIRTUAL_CSS_NAMESPACE,
-} from './virtual-css.js';
+import { runeModuleFilter, validateOptions, type SvelteOptions } from './options.js';
+import { createSvelteCompiler } from './svelte-compiler.js';
 
 /**
  * Create a Bun plugin that compiles Svelte 5 `.svelte` components and
@@ -37,71 +22,19 @@ export function sveltePlugin(options: SvelteOptions = {}): BunPlugin {
   return {
     name: '@lostgradient/bun-plugin-svelte',
     setup(builder: PluginBuilder) {
-      // The runtime Bun.plugin() builder has no config; guard every read.
-      const config = (builder as { config?: Partial<BuildConfig> }).config;
+      // The runtime Bun.plugin() builder has no config; the compiler treats
+      // that as "no CSS loader" and degrades external CSS to none.
+      const compiler = createSvelteCompiler(options, builder);
 
-      // The runtime module loader (Bun.plugin, the only builder without a
-      // config) supports no `css` loader, so a virtual CSS import emitted
-      // there could never load — degrade external mode to discarding CSS.
-      const cssMode = options.css ?? 'external';
-      const effectiveCssMode = cssMode === 'external' && config === undefined ? 'none' : cssMode;
-
-      const target = config?.target;
-      const dev = resolveDev(options);
-      const cssRegistry = createVirtualCssRegistry();
-      // `trimUnusedImports` drops plain imports only ever used as types
-      // (`import { Shape } from './types'`), which TypeScript elides but the
-      // transpiler would otherwise keep — and which then fail to resolve at
-      // runtime because the module exports no such value. Side-effect imports
-      // and imports used as values are kept.
-      const transpiler = new Bun.Transpiler(
-        target === undefined
-          ? { loader: 'ts', trimUnusedImports: true }
-          : { loader: 'ts', trimUnusedImports: true, target },
+      builder.onLoad({ filter: /\.svelte$/ }, (args: OnLoadArgs) =>
+        compiler.compileComponent(args),
       );
 
-      builder.onLoad({ filter: /\.svelte$/ }, async (args: OnLoadArgs) => {
-        const hints = args as OnLoadArgs & DevServerHints;
-        const side = resolveSide(options, hints, target);
-        const source = await Bun.file(args.path).text();
-
-        return compileComponent(source, args.path, {
-          side,
-          dev,
-          hmr: resolveHmr(options, hints, side, dev),
-          cssMode: effectiveCssMode,
-          filename: resolveCompileFilename(options, args.path),
-          compilerOptions: options.compilerOptions,
-          warningFilter: options.warningFilter,
-          cssRegistry,
-        });
-      });
-
-      builder.onLoad({ filter: runeModuleFilter }, async (args: OnLoadArgs) => {
-        const hints = args as OnLoadArgs & DevServerHints;
-        const source = await Bun.file(args.path).text();
-
-        return compileRuneModule(source, args.path, {
-          side: resolveSide(options, hints, target),
-          dev,
-          filename: resolveCompileFilename(options, args.path),
-          warningFilter: options.warningFilter,
-          transpiler,
-        });
-      });
-
-      // Strip the namespace prefix from the resolved path: Bun renders module
-      // identity as `namespace:path`, so passing the prefixed specifier
-      // through doubles the prefix in emitted CSS banners; the registry keys
-      // by the bare identifier either way.
-      builder.onResolve({ filter: /^bun-svelte:/ }, (args) => ({
-        path: stripNamespacePrefix(args.path),
-        namespace: VIRTUAL_CSS_NAMESPACE,
-      }));
-
-      builder.onLoad({ filter: /\.css$/, namespace: VIRTUAL_CSS_NAMESPACE }, (args) =>
-        cssRegistry.load(args.path),
+      builder.onLoad({ filter: runeModuleFilter }, (args: OnLoadArgs) =>
+        compiler.compileModule(args),
       );
+
+      compiler.registerVirtualCss(builder);
     },
   };
 }
