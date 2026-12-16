@@ -168,7 +168,11 @@ describe('worker output identity', () => {
     const warningExpected = await observe(inProcess, { path: fixture('warning.svelte') });
     const warningActual = await observe(pooled, { path: fixture('warning.svelte') });
 
-    expect(brokenExpected.error).toMatch(/broken\.svelte:1:6: Unexpected end of input/);
+    // Anchor on the position and the shape, not Svelte's wording or code: this
+    // parse error is "Unexpected token (js_parse_error)" in 5.60 and
+    // "Unexpected end of input (unexpected_eof)" in 5.61, and the floor job
+    // runs both. The identity assertion below is what this test is about.
+    expect(brokenExpected.error).toMatch(/broken\.svelte:1:6: [^\n]+\n[\s\S]*\([a-z_]+\)$/);
     expect(brokenActual.error).toBe(brokenExpected.error);
     expect(warningExpected.warnings).toHaveLength(1);
     expect(warningActual.warnings).toEqual(warningExpected.warnings);
