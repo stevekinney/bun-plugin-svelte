@@ -8,7 +8,7 @@ A Bun plugin for Svelte 5—compile `.svelte` components and `.svelte.(js|ts)` r
 bun add -D @lostgradient/bun-plugin-svelte svelte
 ```
 
-Requires Bun ≥ 1.3 and Svelte 5.
+Requires Bun ≥ 1.3 and Svelte 5.60 or later.
 
 ## Dev server (`bun index.html`)
 

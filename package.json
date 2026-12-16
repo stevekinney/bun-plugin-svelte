@@ -79,7 +79,7 @@
   },
   "peerDependencies": {
     "@types/bun": "*",
-    "svelte": ">=5.0.0 <6"
+    "svelte": ">=5.60.0 <6"
   },
   "peerDependenciesMeta": {
     "@types/bun": {

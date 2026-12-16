@@ -42,3 +42,32 @@ jobs:
           printf '{"name":"consumer","type":"module","private":true}\n' > package.json
           bun add "$RUNNER_TEMP"/pack/*.tgz svelte
           bun -e "const m = await import('@lostgradient/bun-plugin-svelte'); if (typeof m.default?.setup !== 'function' || typeof m.default?.name !== 'string') throw new Error('default export is not a ready BunPlugin');"
+
+  # Catches a plugin change that relies on an option, API, or type missing from
+  # the oldest Svelte the peer range allows. Removal candidate if it has caught
+  # nothing by 1.0.
+  svelte-floor:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          # Pinned for reproducibility; bump deliberately (or via Dependabot).
+          bun-version: 1.4.5
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Install the oldest supported Svelte
+        run: |
+          floor="$(bun -e "const range = require('./package.json').peerDependencies.svelte; if (!range.startsWith('>=')) throw new Error('Cannot read a floor from ' + range); console.log(range.slice(2).split(' ')[0])")"
+          bun add --no-save "svelte@${floor}"
+          echo "Installed svelte@$(bun -e "console.log(require('svelte/package.json').version)")"
+
+      - name: Test
+        run: bun test
+
+      - name: Typecheck
+        run: bun run typecheck
