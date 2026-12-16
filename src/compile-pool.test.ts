@@ -9,7 +9,6 @@ const job: ComponentCompileJob = {
   side: 'client',
   dev: false,
   hmr: false,
-  scopeEveryElement: false,
   css: 'external',
   filename: '/app/example.svelte',
   compilerOptions: undefined,

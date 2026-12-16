@@ -135,7 +135,7 @@ describe('worker output identity', () => {
     });
   }
 
-  it('matches for the dev server: HMR glue and every element carrying the scoping class', async () => {
+  it('matches for the dev server: HMR glue', async () => {
     const options: SvelteOptions = { dev: true };
     const inProcess = createSvelteCompiler({ ...options, workers: false }, buildHost);
     const pooled = createCompiler(options, buildHost, { getPool: () => pool, threshold: 1 });

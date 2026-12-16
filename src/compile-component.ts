@@ -8,12 +8,7 @@ import {
   type ComponentCompileOutcome,
 } from './compile-core.js';
 import { forwardWarnings, mapCompileError } from './errors.js';
-import {
-  shouldScopeEveryElement,
-  type CssMode,
-  type GenerationSide,
-  type SvelteOptions,
-} from './options.js';
+import { type CssMode, type GenerationSide, type SvelteOptions } from './options.js';
 import type { VirtualCssRegistry } from './virtual-css.js';
 
 /** Everything a single `.svelte` compilation needs, resolved ahead of time. */
@@ -82,7 +77,6 @@ export async function compileComponent(
     side,
     dev,
     hmr,
-    scopeEveryElement: shouldScopeEveryElement(side, hmr, cssMode),
     css: cssMode === 'injected' ? 'injected' : 'external',
     filename,
     compilerOptions:
