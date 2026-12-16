@@ -1,6 +1,7 @@
 import { describe, expect, it, spyOn } from 'bun:test';
 
 import { compileComponent, type ComponentCompileParameters } from './compile-component.js';
+import { rejectionMessage } from '../test/compiler-helpers.js';
 import { createVirtualCssRegistry } from './virtual-css.js';
 
 const fixturesDirectory = new URL('../test/fixtures/', import.meta.url).pathname;
@@ -29,7 +30,7 @@ describe('compileComponent', () => {
   it('compiles a component to client JS', async () => {
     const source = await readFixture('counter.svelte');
 
-    const result = compileComponent(source, '/app/counter.svelte', parameters());
+    const result = await compileComponent(source, '/app/counter.svelte', parameters());
 
     expect(result.loader).toBe('js');
     expect(result.contents).toContain('svelte/internal/client');
@@ -39,7 +40,7 @@ describe('compileComponent', () => {
     const source = await readFixture('counter.svelte');
     const cssRegistry = createVirtualCssRegistry();
 
-    const result = compileComponent(
+    const result = await compileComponent(
       source,
       '/app/counter.svelte',
       parameters({ side: 'server', cssMode: 'external', cssRegistry }),
@@ -53,7 +54,11 @@ describe('compileComponent', () => {
     const source = await readFixture('counter.svelte');
     const cssRegistry = createVirtualCssRegistry();
 
-    const result = compileComponent(source, '/app/counter.svelte', parameters({ cssRegistry }));
+    const result = await compileComponent(
+      source,
+      '/app/counter.svelte',
+      parameters({ cssRegistry }),
+    );
 
     const match = result.contents.match(/import "(bun-svelte:[^"]+\.css)";/);
     expect(match).not.toBeNull();
@@ -65,7 +70,7 @@ describe('compileComponent', () => {
   it('does not append a CSS import for a component without styles', async () => {
     const source = await readFixture('plain.svelte');
 
-    const result = compileComponent(source, '/app/plain.svelte', parameters());
+    const result = await compileComponent(source, '/app/plain.svelte', parameters());
 
     expect(result.contents).not.toContain('bun-svelte:');
   });
@@ -74,7 +79,7 @@ describe('compileComponent', () => {
     const source = await readFixture('counter.svelte');
     const cssRegistry = createVirtualCssRegistry();
 
-    const result = compileComponent(
+    const result = await compileComponent(
       source,
       '/app/counter.svelte',
       parameters({ cssMode: 'none', cssRegistry }),
@@ -88,7 +93,7 @@ describe('compileComponent', () => {
   it('passes compilerOptions through — customElement changes the emitted code', async () => {
     const source = await readFixture('plain.svelte');
 
-    const result = compileComponent(
+    const result = await compileComponent(
       source,
       '/app/plain.svelte',
       parameters({ compilerOptions: { customElement: true } }),
@@ -101,7 +106,7 @@ describe('compileComponent', () => {
     const source = await readFixture('counter.svelte');
     const cssRegistry = createVirtualCssRegistry();
 
-    const result = compileComponent(
+    const result = await compileComponent(
       source,
       '/app/counter.svelte',
       parameters({ compilerOptions: { customElement: true }, cssRegistry }),
@@ -113,7 +118,7 @@ describe('compileComponent', () => {
   it('compiles <script module> blocks and preserves their exports', async () => {
     const source = await readFixture('module-script.svelte');
 
-    const result = compileComponent(source, '/app/module-script.svelte', parameters());
+    const result = await compileComponent(source, '/app/module-script.svelte', parameters());
 
     expect(result.contents).toContain('moduleMeta');
     expect(result.contents).toContain('module-meta-export');
@@ -123,7 +128,7 @@ describe('compileComponent', () => {
     const warn = spyOn(console, 'warn').mockImplementation(() => {});
     const source = await readFixture('warning.svelte');
 
-    compileComponent(
+    await compileComponent(
       source,
       '/app/warning.svelte',
       parameters({ warningFilter: (warning) => !warning.code.startsWith('a11y') }),
@@ -135,7 +140,7 @@ describe('compileComponent', () => {
   it('injected mode self-injects styles instead of importing CSS', async () => {
     const source = await readFixture('counter.svelte');
 
-    const result = compileComponent(
+    const result = await compileComponent(
       source,
       '/app/counter.svelte',
       parameters({ cssMode: 'injected' }),
@@ -148,8 +153,12 @@ describe('compileComponent', () => {
   it('emits HMR glue only when requested', async () => {
     const source = await readFixture('plain.svelte');
 
-    const withHmr = compileComponent(source, '/app/plain.svelte', parameters({ hmr: true }));
-    const withoutHmr = compileComponent(source, '/app/plain.svelte', parameters({ hmr: false }));
+    const withHmr = await compileComponent(source, '/app/plain.svelte', parameters({ hmr: true }));
+    const withoutHmr = await compileComponent(
+      source,
+      '/app/plain.svelte',
+      parameters({ hmr: false }),
+    );
 
     expect(withHmr.contents).toContain('import.meta.hot');
     expect(withoutHmr.contents).not.toContain('import.meta.hot');
@@ -158,17 +167,17 @@ describe('compileComponent', () => {
   it('uses the rewritten filename for scoped CSS hashing', async () => {
     const source = await readFixture('counter.svelte');
 
-    const first = compileComponent(
+    const first = await compileComponent(
       source,
       '/one/counter.svelte',
       parameters({ filename: 'node_modules/pkg/counter.svelte' }),
     );
-    const second = compileComponent(
+    const second = await compileComponent(
       source,
       '/two/counter.svelte',
       parameters({ filename: 'node_modules/pkg/counter.svelte' }),
     );
-    const different = compileComponent(
+    const different = await compileComponent(
       source,
       '/three/counter.svelte',
       parameters({ filename: '/three/counter.svelte' }),
@@ -183,7 +192,7 @@ describe('compileComponent', () => {
     const warn = spyOn(console, 'warn').mockImplementation(() => {});
     const source = await readFixture('warning.svelte');
 
-    compileComponent(source, '/app/warning.svelte', parameters());
+    await compileComponent(source, '/app/warning.svelte', parameters());
 
     expect(warn).toHaveBeenCalled();
     expect(String(warn.mock.calls[0]![0])).toMatch(/^\/app\/warning\.svelte:\d+:\d+: /);
@@ -192,8 +201,10 @@ describe('compileComponent', () => {
   it('maps compile errors to path:line:column messages', async () => {
     const source = await readFixture('broken.svelte');
 
-    expect(() => compileComponent(source, '/app/broken.svelte', parameters())).toThrow(
-      /^\/app\/broken\.svelte:\d+:\d+: /,
+    const message = await rejectionMessage(
+      compileComponent(source, '/app/broken.svelte', parameters()),
     );
+
+    expect(message).toMatch(/^Error: \/app\/broken\.svelte:\d+:\d+: /);
   });
 });

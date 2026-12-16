@@ -4,7 +4,28 @@ import { sveltePlugin } from './svelte-plugin.js';
 assertBunRuntime(globalThis);
 
 export { sveltePlugin } from './svelte-plugin.js';
-export type { CssMode, DevServerHints, GenerationSide, SvelteOptions } from './options.js';
+export { createSvelteCompiler } from './svelte-compiler.js';
+export { runeModuleFilter } from './options.js';
+export type {
+  CompilerHost,
+  CompiledOutput,
+  CompileRequest,
+  SvelteCompiler,
+} from './svelte-compiler.js';
+export type {
+  CompileKind,
+  CssContext,
+  CssMode,
+  CssOption,
+  DevServerHints,
+  GenerationSide,
+  PreprocessContext,
+  PreprocessHook,
+  SvelteCompilerOptions,
+  SvelteOptions,
+  TransformContext,
+  TransformHook,
+} from './options.js';
 export type { VirtualCssLoadResult } from './virtual-css.js';
 
 /**

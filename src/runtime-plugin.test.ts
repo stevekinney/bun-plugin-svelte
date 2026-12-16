@@ -1,12 +1,25 @@
 import { describe, expect, it } from 'bun:test';
 import { plugin } from 'bun';
 
+import type { CssContext } from './options.js';
 import { sveltePlugin } from './svelte-plugin.js';
 
 // Registered once for the whole test process — the runtime plugin API has no
 // unregister. Explicit `generate` so the process-global registration cannot
 // surprise any other runtime `.svelte` import in this suite.
-plugin(sveltePlugin({ generate: 'client', dev: false }));
+const cssContexts: CssContext[] = [];
+plugin(
+  sveltePlugin({
+    generate: 'client',
+    dev: false,
+    // 'external' for one file proves function results degrade under the
+    // runtime loader just like a fixed option; 'injected' for the rest.
+    css: (context) => {
+      cssContexts.push(context);
+      return context.path.endsWith('counter.svelte') ? 'external' : 'injected';
+    },
+  }),
+);
 
 describe('runtime Bun.plugin registration', () => {
   it('imports a component with a <style> block (external CSS degrades to none at runtime)', async () => {
@@ -17,6 +30,15 @@ describe('runtime Bun.plugin registration', () => {
     const module = await import('../test/fixtures/counter.svelte');
 
     expect(typeof module.default).toBe('function');
+  });
+
+  it('calls a css function per component and applies its injected result', async () => {
+    const module = await import('../test/fixtures/composite.svelte');
+
+    expect(typeof module.default).toBe('function');
+    const composite = cssContexts.find(({ path }) => path.endsWith('composite.svelte'));
+    expect(composite).toMatchObject({ side: 'client' });
+    expect(composite!.filename).toBe(composite!.path);
   });
 
   it('imports a .svelte.ts rune module at runtime', async () => {

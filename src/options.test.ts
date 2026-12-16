@@ -2,6 +2,8 @@ import { describe, expect, it } from 'bun:test';
 
 import {
   hashPath,
+  moduleCompilerOptions,
+  resolveCssMode,
   runeModuleFilter,
   resolveCompileFilename,
   resolveDev,
@@ -202,4 +204,116 @@ describe('rune module filter', () => {
       expect(runeModuleFilter.test(path)).toBe(false);
     },
   );
+});
+
+describe('compilerOptions validation', () => {
+  it.each([['text'], [42], [null], [true], [['array']]])(
+    'rejects %p as compilerOptions with a TypeError',
+    (value) => {
+      expect(() => validateOptions({ compilerOptions: value })).toThrow(TypeError);
+      expect(() => validateOptions({ compilerOptions: value })).toThrow(
+        /options\.compilerOptions must be an object/,
+      );
+    },
+  );
+
+  it.each([
+    ['filename', 'compileFilename'],
+    ['generate', 'generate'],
+    ['css', 'css'],
+    ['dev', 'dev'],
+    ['hmr', 'hmr'],
+  ])('rejects the plugin-owned key %s and names options.%s', (key, option) => {
+    const options = { compilerOptions: { [key]: 'x' } };
+
+    expect(() => validateOptions(options)).toThrow(TypeError);
+    expect(() => validateOptions(options)).toThrow(
+      `options.compilerOptions.${key} is managed by the plugin; use options.${option} instead`,
+    );
+  });
+
+  it('accepts every Svelte option the plugin does not own', () => {
+    expect(() =>
+      validateOptions({
+        compilerOptions: {
+          rootDir: '/app',
+          cssHash: () => 'x',
+          preserveWhitespace: true,
+          experimental: { async: true },
+        },
+      }),
+    ).not.toThrow();
+  });
+});
+
+describe('hook validation', () => {
+  it.each(['preprocess', 'transform'])('rejects a non-function %s', (field) => {
+    expect(() => validateOptions({ [field]: 'nope' })).toThrow(
+      `options.${field} must be a function`,
+    );
+  });
+
+  it('accepts a function for css and rejects other values', () => {
+    expect(() => validateOptions({ css: () => 'none' })).not.toThrow();
+    expect(() => validateOptions({ css: 'sometimes' })).toThrow(TypeError);
+  });
+});
+
+describe('resolveCssMode', () => {
+  const context = { path: '/app/a.svelte', filename: 'a.svelte', side: 'client' as const };
+
+  it('defaults to external', () => {
+    expect(resolveCssMode({}, context, true)).toBe('external');
+  });
+
+  it('passes a fixed mode through', () => {
+    expect(resolveCssMode({ css: 'injected' }, context, true)).toBe('injected');
+  });
+
+  it('calls a function with the file context', () => {
+    const seen: unknown[] = [];
+    const css = (received: unknown) => {
+      seen.push(received);
+      return 'none' as const;
+    };
+
+    expect(resolveCssMode({ css: css as any }, context, true)).toBe('none');
+    expect(seen).toEqual([context]);
+  });
+
+  it('degrades external to none without a CSS loader, for fixed values and function results', () => {
+    expect(resolveCssMode({ css: 'external' }, context, false)).toBe('none');
+    expect(resolveCssMode({ css: () => 'external' }, context, false)).toBe('none');
+    expect(resolveCssMode({ css: () => 'injected' }, context, false)).toBe('injected');
+  });
+
+  it.each([[undefined], ['bogus'], [3]])(
+    'rejects a function result of %p naming the file',
+    (value) => {
+      expect(() => resolveCssMode({ css: () => value as any }, context, true)).toThrow(
+        /options\.css returned .* for \/app\/a\.svelte; expected/,
+      );
+    },
+  );
+});
+
+describe('moduleCompilerOptions', () => {
+  it('returns nothing when there are no compiler options', () => {
+    expect(moduleCompilerOptions(undefined)).toEqual({});
+  });
+
+  it('keeps only the options compileModule understands', () => {
+    expect(
+      moduleCompilerOptions({
+        rootDir: '/app',
+        experimental: { async: true },
+        preserveWhitespace: true,
+        runes: true,
+      }),
+    ).toEqual({ rootDir: '/app', experimental: { async: true } });
+  });
+
+  it('skips undefined values', () => {
+    expect(moduleCompilerOptions({ rootDir: undefined } as any)).toEqual({});
+  });
 });

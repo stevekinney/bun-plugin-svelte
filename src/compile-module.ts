@@ -8,7 +8,7 @@ import {
   mapTranspileError,
   type SvelteWarning,
 } from './errors.js';
-import type { GenerationSide, SvelteOptions } from './options.js';
+import { moduleCompilerOptions, type GenerationSide, type SvelteOptions } from './options.js';
 
 /** Everything a single `.svelte.(js|ts)` compilation needs, resolved ahead of time. */
 export type RuneModuleCompileParameters = {
@@ -17,6 +17,8 @@ export type RuneModuleCompileParameters = {
   /** Filename handed to the compiler — already rewritten by `compileFilename`. */
   filename: string;
   warningFilter: SvelteOptions['warningFilter'];
+  /** The module-compatible subset of `compilerOptions` is forwarded to `compileModule`. */
+  compilerOptions?: SvelteOptions['compilerOptions'];
   /** Shared TS transpiler; rune modules written in TypeScript are transpiled before `compileModule`. */
   transpiler: Bun.Transpiler;
 };
@@ -37,7 +39,7 @@ export async function compileRuneModule(
   path: string,
   parameters: RuneModuleCompileParameters,
 ): Promise<CompiledRuneModule> {
-  const { side, dev, filename, warningFilter, transpiler } = parameters;
+  const { side, dev, filename, warningFilter, compilerOptions, transpiler } = parameters;
 
   let javascriptSource = source;
   if (path.endsWith('.ts')) {
@@ -53,6 +55,7 @@ export async function compileRuneModule(
   // ships; only when a diagnostic needs reporting is the original source
   // compiled once more, with its type syntax blanked, to recover positions.
   const compileOptions: ModuleCompileOptions = {
+    ...moduleCompilerOptions(compilerOptions),
     ...(warningFilter === undefined ? {} : { warningFilter }),
     filename,
     generate: side,

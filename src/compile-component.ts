@@ -15,6 +15,11 @@ export type ComponentCompileParameters = {
   compilerOptions: SvelteOptions['compilerOptions'];
   warningFilter: SvelteOptions['warningFilter'];
   cssRegistry: VirtualCssRegistry;
+  /**
+   * Rewrites the compiled JavaScript. Runs before the external-CSS import is
+   * appended, so a rewrite can never drop the import.
+   */
+  transformCode?: ((code: string) => string | Promise<string>) | undefined;
 };
 
 /** JS module produced from a component, ready to return from `onLoad`. */
@@ -24,7 +29,8 @@ export type CompiledComponent = {
 };
 
 /**
- * Compile a `.svelte` component for one side. In `'external'` CSS mode, client
+ * Compile a `.svelte` component for one side, applying `transformCode` to the
+ * compiled JavaScript. In `'external'` CSS mode, client
  * compiles register their extracted CSS as a virtual module and import it;
  * server compiles never emit a CSS import (SSR output has nowhere to load a
  * stylesheet). `'injected'` mode needs no plugin-side CSS handling because the
@@ -32,13 +38,22 @@ export type CompiledComponent = {
  * `head` during SSR). `'none'` compiles scoped classes but discards the CSS —
  * for libraries whose stylesheets are built out of band.
  */
-export function compileComponent(
+export async function compileComponent(
   source: string,
   path: string,
   parameters: ComponentCompileParameters,
-): CompiledComponent {
-  const { side, dev, hmr, cssMode, filename, compilerOptions, warningFilter, cssRegistry } =
-    parameters;
+): Promise<CompiledComponent> {
+  const {
+    side,
+    dev,
+    hmr,
+    cssMode,
+    filename,
+    compilerOptions,
+    warningFilter,
+    cssRegistry,
+    transformCode,
+  } = parameters;
 
   let result;
   try {
@@ -57,7 +72,7 @@ export function compileComponent(
 
   forwardWarnings(result.warnings, path);
 
-  let contents = result.js.code;
+  let contents = transformCode === undefined ? result.js.code : await transformCode(result.js.code);
   const emitCss = cssMode === 'external' && side !== 'server';
   if (emitCss && result.css !== null && result.css.code !== '') {
     const specifier = cssRegistry.register(path, result.css.code);
