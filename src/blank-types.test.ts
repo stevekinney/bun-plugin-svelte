@@ -237,6 +237,7 @@ describe('blankTypeSyntax', () => {
       ['an export assignment', 'export = something;'],
       ['an angle-bracket assertion', 'const a = <number>value;'],
       ['an abstract member', 'abstract class A { abstract run(): void; }'],
+      ['an abstract property', 'abstract class A { abstract x: number }'],
       ['an optional method', 'class A { run?() {} }'],
       ['a definite assignment assertion', 'let value!: number;'],
       ['a definite class field', 'class A { field!: number }'],

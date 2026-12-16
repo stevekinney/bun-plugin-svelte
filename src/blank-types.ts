@@ -234,6 +234,7 @@ const handleClass: NodeHandler = (node, eraser) => {
 
 const handleClassMember: NodeHandler = (node, eraser) => {
   if (node['definite'] === true) decline('definite assignment assertion');
+  if (node['abstract'] === true) decline('abstract member');
   eraser.eraseMemberModifiers(node);
   if (node['optional'] === true) {
     if (node.type === 'MethodDefinition') decline('optional method');
