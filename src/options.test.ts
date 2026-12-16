@@ -2,6 +2,7 @@ import { describe, expect, it } from 'bun:test';
 
 import {
   hashPath,
+  runeModuleFilter,
   resolveCompileFilename,
   resolveDev,
   resolveHmr,
@@ -181,4 +182,24 @@ describe('hashPath', () => {
   it('differs for different inputs', () => {
     expect(hashPath('/a/b.svelte')).not.toBe(hashPath('/c/b.svelte'));
   });
+});
+
+describe('rune module filter', () => {
+  it.each([
+    'a.svelte.js',
+    'a.svelte.ts',
+    'a.svelte.test.ts',
+    'a.svelte.spec.js',
+    'a.svelte.fixture.ts',
+    '/app/src/deep.dir/counter.svelte.test.ts',
+  ])('matches %s', (path) => {
+    expect(runeModuleFilter.test(path)).toBe(true);
+  });
+
+  it.each(['a.svelte', 'a.ts', 'a.svelte.css', 'a.svelte.tsx', 'a.svelte/b.ts', 'a.svelte.d/x.ts'])(
+    'does not match %s',
+    (path) => {
+      expect(runeModuleFilter.test(path)).toBe(false);
+    },
+  );
 });

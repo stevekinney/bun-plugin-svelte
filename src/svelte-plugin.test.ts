@@ -251,6 +251,76 @@ describe('sveltePlugin', () => {
       expect(result.success).toBe(true);
     });
 
+    it('bundles rune modules whose names carry extra segments', async () => {
+      const result = await Bun.build({
+        entrypoints: [fixture('counter.svelte.fixture.ts')],
+        target: 'browser',
+        external: ['svelte', 'svelte/*'],
+        plugins: [sveltePlugin({ generate: 'client', dev: false })],
+        throw: false,
+      });
+
+      expect(result.success).toBe(true);
+      const javascript = await result.outputs[0]!.text();
+      expect(javascript).toContain('createFixtureCounter');
+      expect(javascript).toContain('$.state');
+    });
+
+    describe.each(['browser', 'bun'] as const)(
+      'type-only imports in rune modules (%s)',
+      (target) => {
+        it('drops a plain type-only import but keeps imports used as values', async () => {
+          const result = await Bun.build({
+            entrypoints: [fixture('store.svelte.ts')],
+            target,
+            external: ['svelte', 'svelte/*'],
+            plugins: [sveltePlugin({ generate: 'client', dev: false })],
+            throw: false,
+          });
+
+          expect(result.logs.map(String).join('\n')).not.toContain('No matching export');
+          expect(result.success).toBe(true);
+          const javascript = await result.outputs[0]!.text();
+          expect(javascript).toContain('used-value');
+          expect(javascript).toContain('registry');
+        });
+      },
+    );
+
+    it('logs the original-source position of an error in a .svelte.ts rune module', async () => {
+      const warn = spyOn(console, 'warn').mockImplementation(() => {});
+      const error = spyOn(console, 'error').mockImplementation(() => {});
+
+      const result = await Bun.build({
+        entrypoints: [fixture('error-position.svelte.ts')],
+        target: 'browser',
+        plugins: [sveltePlugin({ generate: 'client', dev: false })],
+        throw: false,
+      });
+
+      expect(result.success).toBe(false);
+      expect(result.logs.map(String).join('\n')).toContain('error-position.svelte.ts:13:22: ');
+
+      warn.mockRestore();
+      error.mockRestore();
+    });
+
+    it('logs the original-source position of a warning in a .svelte.ts rune module', async () => {
+      const warn = spyOn(console, 'warn').mockImplementation(() => {});
+
+      const result = await Bun.build({
+        entrypoints: [fixture('warning-position.svelte.ts')],
+        target: 'browser',
+        external: ['svelte', 'svelte/*'],
+        plugins: [sveltePlugin({ generate: 'client', dev: false })],
+        throw: false,
+      });
+
+      expect(result.success).toBe(true);
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(String(warn.mock.calls[0]![0])).toContain('warning-position.svelte.ts:13:12: ');
+    });
+
     it('reports mapped errors for a broken component', async () => {
       const warn = spyOn(console, 'warn').mockImplementation(() => {});
       const error = spyOn(console, 'error').mockImplementation(() => {});
