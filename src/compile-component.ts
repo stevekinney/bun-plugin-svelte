@@ -1,5 +1,12 @@
-import { compile, parse } from 'svelte/compiler';
+import type { Warning } from 'svelte/compiler';
 
+import {
+  deserializeError,
+  restoreWarning,
+  runComponentCompile,
+  type ComponentCompileJob,
+  type ComponentCompileOutcome,
+} from './compile-core.js';
 import { forwardWarnings, mapCompileError } from './errors.js';
 import {
   shouldScopeEveryElement,
@@ -25,6 +32,15 @@ export type ComponentCompileParameters = {
    * appended, so a rewrite can never drop the import.
    */
   transformCode?: ((code: string) => string | Promise<string>) | undefined;
+  /**
+   * Runs the Svelte compiler for one job. Defaults to this thread; the plugin
+   * passes a worker-backed runner when a build has enough components to
+   * benefit. Either way the outcome is plain data, so everything after it
+   * behaves identically.
+   */
+  runCompile?:
+    | ((job: ComponentCompileJob) => ComponentCompileOutcome | Promise<ComponentCompileOutcome>)
+    | undefined;
 };
 
 /** JS module produced from a component, ready to return from `onLoad`. */
@@ -58,32 +74,28 @@ export async function compileComponent(
     warningFilter,
     cssRegistry,
     transformCode,
+    runCompile = runComponentCompile,
   } = parameters;
 
-  let result;
-  try {
-    result = compile(
-      shouldScopeEveryElement(side, hmr, cssMode) ? withScopeSelector(source) : source,
-      {
-        ...compilerOptions,
-        ...(warningFilter === undefined ? {} : { warningFilter }),
-        filename,
-        generate: side,
-        css: cssMode === 'injected' ? 'injected' : 'external',
-        dev,
-        hmr,
-      },
-    );
-  } catch (error) {
-    throw mapCompileError(error, path);
-  }
+  const outcome = await runCompile({
+    source,
+    side,
+    dev,
+    hmr,
+    scopeEveryElement: shouldScopeEveryElement(side, hmr, cssMode),
+    css: cssMode === 'injected' ? 'injected' : 'external',
+    filename,
+    compilerOptions:
+      warningFilter === undefined ? compilerOptions : withoutWarningFilter(compilerOptions),
+  });
+  if (!outcome.ok) throw mapCompileError(deserializeError(outcome.error), path);
 
-  forwardWarnings(result.warnings, path);
+  forwardWarnings(filterWarnings(outcome.warnings, warningFilter, path), path);
 
-  let contents = transformCode === undefined ? result.js.code : await transformCode(result.js.code);
+  let contents = transformCode === undefined ? outcome.code : await transformCode(outcome.code);
   const emitCss = cssMode === 'external' && side !== 'server';
-  if (emitCss && result.css !== null && result.css.code !== '') {
-    const specifier = cssRegistry.register(path, result.css.code);
+  if (emitCss && outcome.css !== null && outcome.css !== '') {
+    const specifier = cssRegistry.register(path, outcome.css);
     contents += `\nimport "${specifier}";`;
   }
 
@@ -91,20 +103,26 @@ export async function compileComponent(
 }
 
 /**
- * Append an empty universal rule (` *{}`) to the end of the component's
- * `<style>` block, on the line of its closing tag so no line number moves.
- * The block is located with Svelte's parser rather than by searching for
- * `</style>`, which a script string could contain. A component with no style
- * block, or one the parser rejects (the compiler reports that properly), comes
- * back unchanged.
+ * `warningFilter` is a function, which cannot cross into a worker, so it runs
+ * here over the compiler's warnings: the same warnings in the same order that
+ * Svelte would have filtered itself. A throw maps like any other compile failure.
  */
-export function withScopeSelector(source: string): string {
-  let end: unknown;
+function filterWarnings(
+  warnings: Warning[],
+  warningFilter: SvelteOptions['warningFilter'],
+  path: string,
+): Warning[] {
   try {
-    end = parse(source, { modern: true }).css?.content.end;
-  } catch {
-    return source;
+    const restored = warnings.map(restoreWarning);
+    return warningFilter === undefined ? restored : restored.filter(warningFilter);
+  } catch (error) {
+    throw mapCompileError(error, path);
   }
+}
 
-  return typeof end === 'number' ? `${source.slice(0, end)} *{}${source.slice(end)}` : source;
+/** The top-level `warningFilter` replaces one given inside `compilerOptions`, as it always has. */
+function withoutWarningFilter(compilerOptions: SvelteOptions['compilerOptions']) {
+  if (compilerOptions === undefined) return undefined;
+  const { warningFilter: _replaced, ...rest } = compilerOptions;
+  return rest;
 }

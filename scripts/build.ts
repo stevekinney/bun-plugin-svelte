@@ -1,7 +1,10 @@
 import { $ } from 'bun';
 import pkg from '../package.json' with { type: 'json' };
 
-const entrypoints = ['./src/index.ts'];
+// The compile worker is a second entrypoint, not an import: the plugin starts
+// it with `new Worker(new URL('./compile-worker.js', import.meta.url))`, which
+// the bundler leaves alone, so it needs its own file next to `index.js`.
+const entrypoints = ['./src/index.ts', './src/compile-worker.ts'];
 const external = Array.from(
   new Set([
     ...Object.keys(
@@ -22,7 +25,8 @@ const external = Array.from(
 await $`rm -rf dist`;
 
 // The plugin is inherently Bun-only (Bun.Transpiler, Bun.file, BunPlugin), so
-// there is no Node build — a single Bun-target bundle is the whole output.
+// there is no Node build — one Bun-target bundle per entrypoint is the whole
+// output.
 await Bun.build({
   entrypoints,
   outdir: './dist',

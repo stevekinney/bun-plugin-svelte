@@ -147,6 +147,16 @@ export type SvelteOptions = {
    * and it defaults to `process.cwd()`.
    */
   compilerOptions?: SvelteCompilerOptions;
+  /**
+   * Compile components in a pool of worker threads once a build has enough of
+   * them in flight to benefit. Defaults to `true`. Svelte's compiler is
+   * synchronous, so on the main thread a build takes as long as the sum of its
+   * compiles; a pool runs several at once. Compilation stays on the main
+   * thread when this is `false`, when `compilerOptions` holds a function (a
+   * function cannot be sent to a worker), and for builds too small to repay
+   * starting workers. Rune modules always compile on the main thread.
+   */
+  workers?: boolean;
   /** Rewrite a file's source before it is compiled. See {@link PreprocessHook}. */
   preprocess?: PreprocessHook;
   /** Rewrite compiled JavaScript before it is returned. See {@link TransformHook}. */
@@ -183,6 +193,7 @@ const OPTION_VALIDATORS = {
   hmr: { isValid: isBoolean, expected: 'a boolean' },
   compileFilename: { isValid: isFunction, expected: 'a function' },
   warningFilter: { isValid: isFunction, expected: 'a function' },
+  workers: { isValid: isBoolean, expected: 'a boolean' },
   preprocess: { isValid: isFunction, expected: 'a function' },
   transform: { isValid: isFunction, expected: 'a function' },
 } as const;
@@ -359,4 +370,76 @@ export function moduleCompilerOptions(
 /** Short, stable, filename-safe hash used to disambiguate virtual CSS specifiers. */
 export function hashPath(value: string): string {
   return Bun.hash(value, 5381).toString(36);
+}
+
+/**
+ * Compiles that must be waiting at once before any go to a worker. Bun calls
+ * `onLoad` for every import of a module together, so the number waiting equals
+ * the number of components in the build (measured: 5, 20, 50, 100 and 200
+ * components peak at exactly that many). Starting workers costs about as much
+ * as parallelism saves at 30 components (build time equal to in-process), is
+ * 5% slower at 20, and pays off from 40 (3% faster) through 50 (13%), 100
+ * (20%) and 200 (27%). Below it, in-process wins; so this sits just above the
+ * break-even.
+ */
+export const WORKER_POOL_THRESHOLD = 32;
+
+/**
+ * More workers than this are slower: each loads its own copy of the compiler
+ * and warms its own JIT. Measured at 200 components on 8 vCPUs, builds took
+ * 1146 ms with 2 workers, 1123 ms with 3, 1149 ms with 4 and 1184 ms with 5;
+ * at 50 components 505, 485, 518 and 531 ms.
+ */
+export const MAXIMUM_WORKERS = 3;
+
+/**
+ * Whether this configuration may use workers at all: not opted out, and
+ * `compilerOptions` can be sent to a worker. A function inside it (`cssHash`,
+ * or `runes` and `customElement` given as functions) is called by Svelte
+ * during compilation and cannot be sent, so it forces in-process compilation.
+ * `structuredClone` is the exact test the worker boundary applies. The
+ * plugin-level functions (`compileFilename`, `warningFilter`, `css`,
+ * `preprocess`, `transform`) run on the main thread around the compile and do
+ * not matter here.
+ */
+export function canCompileInWorker(options: SvelteOptions): boolean {
+  if (options.workers === false) return false;
+
+  try {
+    structuredClone(options.compilerOptions);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Whether one component should go to the worker pool: the configuration allows
+ * it ({@link canCompileInWorker}) and at least `threshold` compiles (by
+ * default {@link WORKER_POOL_THRESHOLD}) are waiting, this one included.
+ */
+export function shouldCompileInWorker(
+  allowed: boolean,
+  pendingCompiles: number,
+  threshold: number = WORKER_POOL_THRESHOLD,
+): boolean {
+  return allowed && pendingCompiles >= threshold;
+}
+
+/**
+ * Fewest workers worth starting. One worker adds no parallelism over the main
+ * thread, yet still pays for loading the compiler, warming its JIT and passing
+ * messages, so a pool smaller than this is slower than compiling in-process.
+ */
+export const MINIMUM_WORKERS = 2;
+
+/**
+ * Worker count for a machine with `parallelism` hardware threads: leave one for
+ * the main thread, at most {@link MAXIMUM_WORKERS}. Returns 0 (no pool, compile
+ * in-process) when fewer than {@link MINIMUM_WORKERS} would fit, which is any
+ * machine with fewer than three hardware threads.
+ */
+export function resolvePoolSize(parallelism: number): number {
+  const size = Math.min(parallelism - 1, MAXIMUM_WORKERS);
+  return size < MINIMUM_WORKERS ? 0 : size;
 }
