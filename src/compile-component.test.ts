@@ -1,10 +1,6 @@
 import { describe, expect, it, spyOn } from 'bun:test';
 
-import {
-  compileComponent,
-  withScopeSelector,
-  type ComponentCompileParameters,
-} from './compile-component.js';
+import { compileComponent, type ComponentCompileParameters } from './compile-component.js';
 import { rejectionMessage } from '../test/compiler-helpers.js';
 import { createVirtualCssRegistry } from './virtual-css.js';
 
@@ -273,31 +269,5 @@ describe('compileComponent', () => {
       // Without the injection the new selector adds the scoping class to <p>.
       expect(after).not.toBe(before);
     });
-  });
-});
-
-describe('withScopeSelector', () => {
-  it('appends an empty universal rule inside the style block, on the same line', () => {
-    const source = '<p>x</p>\n<style>\n  p { color: red; }\n</style>\n';
-
-    expect(withScopeSelector(source)).toBe(
-      '<p>x</p>\n<style>\n  p { color: red; }\n *{}</style>\n',
-    );
-  });
-
-  it('leaves a component without styles unchanged', () => {
-    expect(withScopeSelector('<p>x</p>')).toBe('<p>x</p>');
-  });
-
-  it('does not touch a script that merely mentions a closing style tag', () => {
-    const source = '<script>const text = "</style>";</script>\n<p>{text}</p>';
-
-    expect(withScopeSelector(source)).toBe(source);
-  });
-
-  it('leaves source the parser rejects for the compiler to report', () => {
-    const source = '<p>{</p>\n<style>p { color: red; }</style>';
-
-    expect(withScopeSelector(source)).toBe(source);
   });
 });

@@ -60,6 +60,8 @@ bun run verify:scaffold      # Fail while template placeholder content remains
 
 3. **The compiler does the heavy lifting**: `hmr: true` makes Svelte emit its own `import.meta.hot` glue; `css: 'injected'` makes compiled JS self-inject styles. The plugin only decides which flags to pass — only `css: 'external'` needs plugin machinery (the virtual `bun-svelte:*.css` module registry in `src/virtual-css.ts`).
 
+4. **Component compiles run in a worker pool by default**: `src/compile-core.ts` holds the one compile path (`runComponentCompile`, plain data in, plain data out) that both the main thread and the worker run, so the two cannot drift. Functions cannot cross a worker boundary, so plugin-level functions run on the main thread around the compile, and a function inside `compilerOptions` forces in-process compilation (`canCompileInWorker` in `src/options.ts`). `src/compile-worker.ts` is a one-line shell around `attachCompileWorker`, because coverage cannot see code that runs inside a worker. The pool never keeps the process alive (workers are `unref`'d while idle), and a worker failure falls back to in-process compilation with a warning, so a missing `dist/compile-worker.js` degrades silently apart from that warning. Rune modules always compile in-process.
+
 ### Key Notes
 
 - **ESM + TypeScript**: Source files are TypeScript modules; build output targets Bun.
@@ -73,6 +75,7 @@ bun run verify:scaffold      # Fail while template placeholder content remains
 The build produces:
 
 - `dist/index.js` — ESM bundle, `Bun.build target: 'bun'`, all deps external
+- `dist/compile-worker.js` — the compile worker, a second entrypoint of the same build; the plugin starts it with `new Worker(new URL('./compile-worker.js', import.meta.url))`, so it must sit next to `index.js`
 - `dist/index.d.ts` — TypeScript declarations
 
 The `exports` map in `package.json`:

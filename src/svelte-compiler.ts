@@ -1,14 +1,22 @@
 import type { BuildConfig, PluginBuilder } from 'bun';
 
 import { compileComponent } from './compile-component.js';
+import {
+  runComponentCompile,
+  type ComponentCompileJob,
+  type ComponentCompileOutcome,
+} from './compile-core.js';
 import { compileRuneModule } from './compile-module.js';
+import { sharedCompilePool, type CompilePool } from './compile-pool.js';
 import { mapHookError } from './errors.js';
 import {
+  canCompileInWorker,
   resolveCompileFilename,
   resolveCssMode,
   resolveDev,
   resolveHmr,
   resolveSide,
+  shouldCompileInWorker,
   validateOptions,
   type CompileKind,
   type DevServerHints,
@@ -82,6 +90,28 @@ async function runHook(
  * Validates `options` and throws a `TypeError` for invalid ones.
  */
 export function createSvelteCompiler(options: SvelteOptions, host: CompilerHost): SvelteCompiler {
+  return createCompiler(options, host, { getPool: sharedCompilePool });
+}
+
+/** What {@link createCompiler} needs beyond the public arguments. */
+export type CompilerInternals = {
+  /** The pool components compile in, once a build is large enough. */
+  getPool: () => CompilePool;
+  /** Compiles that must be waiting before the pool is used. Defaults to the shipped threshold. */
+  threshold?: number | undefined;
+};
+
+/**
+ * {@link createSvelteCompiler} with the worker pool and threshold supplied. Not
+ * exported from the package: tests use it to hand in a pool of their own, so
+ * they can prove a compile ran in a worker instead of trusting the in-process
+ * fallback.
+ */
+export function createCompiler(
+  options: SvelteOptions,
+  host: CompilerHost,
+  { getPool, threshold }: CompilerInternals,
+): SvelteCompiler {
   validateOptions(options);
 
   const target = host.config?.target;
@@ -98,6 +128,32 @@ export function createSvelteCompiler(options: SvelteOptions, host: CompilerHost)
       ? { loader: 'ts', trimUnusedImports: true }
       : { loader: 'ts', trimUnusedImports: true, target },
   );
+
+  // Components waiting to compile, counted from the moment `onLoad` is called.
+  // Bun calls `onLoad` for all of a module's imports together, so this is how
+  // a large build tells itself apart from a one-file edit.
+  const workersAllowed = canCompileInWorker(options);
+  let pendingCompiles = 0;
+
+  /**
+   * Compile in a worker when the build is large enough and one has room;
+   * otherwise (or if the worker dies mid-compile) on this thread. A compile
+   * error is an outcome, not a rejection, so a rejection always means the
+   * worker failed, never that the component is broken.
+   */
+  function runCompile(
+    job: ComponentCompileJob,
+  ): ComponentCompileOutcome | Promise<ComponentCompileOutcome> {
+    if (!shouldCompileInWorker(workersAllowed, pendingCompiles, threshold))
+      return runComponentCompile(job);
+
+    const pool = getPool();
+    void pool.warm();
+    const running = pool.run(job);
+    return running === undefined
+      ? runComponentCompile(job)
+      : running.catch(() => runComponentCompile(job));
+  }
 
   async function prepare(request: CompileRequest, kind: CompileKind) {
     const { path } = request;
@@ -124,21 +180,27 @@ export function createSvelteCompiler(options: SvelteOptions, host: CompilerHost)
 
   return {
     async compileComponent(request) {
-      const { path, side, filename, source, transformCode } = await prepare(request, 'component');
+      pendingCompiles++;
+      try {
+        const { path, side, filename, source, transformCode } = await prepare(request, 'component');
 
-      const cssMode = resolveCssMode(options, { path, filename, side }, hasCssLoader);
+        const cssMode = resolveCssMode(options, { path, filename, side }, hasCssLoader);
 
-      return compileComponent(source, path, {
-        side,
-        dev,
-        hmr: resolveHmr(options, request, side, dev),
-        cssMode,
-        filename,
-        compilerOptions: options.compilerOptions,
-        warningFilter: options.warningFilter,
-        cssRegistry,
-        transformCode,
-      });
+        return await compileComponent(source, path, {
+          side,
+          dev,
+          hmr: resolveHmr(options, request, side, dev),
+          cssMode,
+          filename,
+          compilerOptions: options.compilerOptions,
+          warningFilter: options.warningFilter,
+          cssRegistry,
+          transformCode,
+          runCompile,
+        });
+      } finally {
+        pendingCompiles--;
+      }
     },
 
     async compileModule(request) {
