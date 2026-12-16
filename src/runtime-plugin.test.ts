@@ -27,4 +27,23 @@ describe('runtime Bun.plugin registration', () => {
 
     expect(counter.count).toBe(4);
   });
+
+  it('imports a rune module whose name has extra segments', async () => {
+    const module = await import('../test/fixtures/counter.svelte.fixture.ts');
+
+    const counter = module.createFixtureCounter(1);
+    counter.increment();
+
+    expect(counter.count).toBe(2);
+  });
+
+  it('drops a plain type-only import in a rune module but keeps side effects', async () => {
+    // A computed specifier keeps `tsc` from following the import: this fixture
+    // deliberately violates `verbatimModuleSyntax` with a plain type-only import.
+    const specifier = new URL('../test/fixtures/store.svelte.ts', import.meta.url).pathname;
+    const module = await import(specifier);
+
+    expect(module.createStore({ sides: 3 }).sides).toBe(3);
+    expect((globalThis as Record<string, unknown>)['__side_effect_marker__']).toBe('ran');
+  });
 });

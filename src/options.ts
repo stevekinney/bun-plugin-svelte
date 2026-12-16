@@ -3,6 +3,15 @@ import type { CompileOptions, Warning } from 'svelte/compiler';
 
 import { isRecord } from './errors.js';
 
+/**
+ * Matches rune modules: `.svelte.` followed by any number of extra dotted
+ * segments and then `js` or `ts`, so `counter.svelte.ts` and the test naming
+ * Svelte's docs prescribe, `counter.svelte.test.ts`, are both compiled.
+ * Mirrors `@sveltejs/vite-plugin-svelte`'s module filter. The single source
+ * of truth for what counts as a rune module.
+ */
+export const runeModuleFilter = /\.svelte\.(?:[^.\\/]+\.)*(?:js|ts)$/;
+
 /** Which code the Svelte compiler generates: DOM-mounting client code or SSR server code. */
 export type GenerationSide = 'client' | 'server';
 

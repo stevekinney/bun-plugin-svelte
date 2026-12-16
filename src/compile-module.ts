@@ -1,6 +1,13 @@
-import { compileModule } from 'svelte/compiler';
+import { compileModule, type ModuleCompileOptions } from 'svelte/compiler';
 
-import { forwardWarnings, mapCompileError, mapTranspileError } from './errors.js';
+import { blankTypeSyntax } from './blank-types.js';
+import {
+  forwardWarnings,
+  isSvelteCompileError,
+  mapCompileError,
+  mapTranspileError,
+  type SvelteWarning,
+} from './errors.js';
 import type { GenerationSide, SvelteOptions } from './options.js';
 
 /** Everything a single `.svelte.(js|ts)` compilation needs, resolved ahead of time. */
@@ -41,19 +48,92 @@ export async function compileRuneModule(
     }
   }
 
+  // The transpiler reprints the source, so diagnostics from compiling its
+  // output carry transpiled positions. Keep that output as the module that
+  // ships; only when a diagnostic needs reporting is the original source
+  // compiled once more, with its type syntax blanked, to recover positions.
+  const compileOptions: ModuleCompileOptions = {
+    ...(warningFilter === undefined ? {} : { warningFilter }),
+    filename,
+    generate: side,
+    dev,
+  };
+  const isTypeScript = path.endsWith('.ts');
+
   let result;
   try {
-    result = compileModule(javascriptSource, {
-      ...(warningFilter === undefined ? {} : { warningFilter }),
-      filename,
-      generate: side,
-      dev,
-    });
+    result = compileModule(javascriptSource, compileOptions);
   } catch (error) {
-    throw mapCompileError(error, path);
+    throw mapCompileError(
+      isTypeScript ? pickRecoveredError(error, compileBlankedCopy(source, compileOptions)) : error,
+      path,
+    );
   }
 
-  forwardWarnings(result.warnings, path);
+  const warnings =
+    isTypeScript && result.warnings.length > 0
+      ? pickRecoveredWarnings(result.warnings, compileBlankedCopy(source, compileOptions))
+      : result.warnings;
+  forwardWarnings(warnings, path);
 
   return { contents: result.js.code, loader: 'js' };
+}
+
+/** Outcome of compiling the type-blanked copy of a source. */
+export type BlankedOutcome =
+  { kind: 'compiled'; warnings: readonly SvelteWarning[] } | { kind: 'failed'; error: unknown };
+
+/**
+ * Compile the type-blanked copy of `source` with the same options. Returns
+ * `undefined` when the blanker declines. Never throws: recovery must not fail
+ * a build that would otherwise succeed.
+ */
+function compileBlankedCopy(
+  source: string,
+  compileOptions: ModuleCompileOptions,
+): BlankedOutcome | undefined {
+  const blanked = blankTypeSyntax(source);
+  if (blanked === undefined) return undefined;
+
+  try {
+    return { kind: 'compiled', warnings: compileModule(blanked, compileOptions).warnings };
+  } catch (error) {
+    return { kind: 'failed', error };
+  }
+}
+
+/**
+ * Choose the error to report: the blanked copy's error (same message, original
+ * position) only when it is the same compiler error as the real one — the
+ * same error code. In every other case keep the real error.
+ */
+export function pickRecoveredError(error: unknown, outcome: BlankedOutcome | undefined): unknown {
+  if (
+    outcome?.kind === 'failed' &&
+    isSvelteCompileError(error) &&
+    isSvelteCompileError(outcome.error) &&
+    outcome.error.code === error.code
+  ) {
+    return outcome.error;
+  }
+  return error;
+}
+
+/**
+ * Choose the warnings to report: the blanked copy's (original positions) only
+ * when it produced the same warning codes in the same order. In every other
+ * case keep the real warnings.
+ */
+export function pickRecoveredWarnings(
+  warnings: readonly SvelteWarning[],
+  outcome: BlankedOutcome | undefined,
+): readonly SvelteWarning[] {
+  if (
+    outcome?.kind === 'compiled' &&
+    outcome.warnings.length === warnings.length &&
+    outcome.warnings.every((warning, index) => warning.code === warnings[index]!.code)
+  ) {
+    return outcome.warnings;
+  }
+  return warnings;
 }

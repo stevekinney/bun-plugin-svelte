@@ -1,6 +1,6 @@
 # @lostgradient/bun-plugin-svelte
 
-A Bun plugin for Svelte 5—compile `.svelte` components and `.svelte.(js|ts)` rune modules with `Bun.build()`, the runtime `Bun.plugin()`, or Bun's fullstack dev server (with HMR). Client and server (SSR) output, two CSS delivery modes, no preprocessors required: Svelte 5 compiles `<script lang="ts">` natively.
+A Bun plugin for Svelte 5—compile `.svelte` components and `.svelte.(js|ts)` rune modules (including names like `counter.svelte.test.ts`) with `Bun.build()`, the runtime `Bun.plugin()`, or Bun's fullstack dev server (with HMR). Client and server (SSR) output, two CSS delivery modes, no preprocessors required: Svelte 5 compiles `<script lang="ts">` natively.
 
 ## Install
 
@@ -118,6 +118,53 @@ import { sveltePlugin } from '@lostgradient/bun-plugin-svelte';
 plugin(sveltePlugin({ generate: 'client' }));
 ```
 
+### Testing with `bun test`
+
+Name test files that use runes `*.svelte.test.ts` (or `*.svelte.test.js`), the convention Svelte's testing docs prescribe: any name with `.svelte.` followed by extra dotted segments and then `js` or `ts` is compiled as a rune module, so `counter.svelte.test.ts` can use `$state` directly. Bun still discovers it as a test file because the name contains `.test.`.
+
+Mounting a component takes two more things, because `mount()` is not available on the server:
+
+- **`--conditions=browser`**: under Bun's default conditions `import { mount } from 'svelte'` resolves to Svelte's server build and throws `lifecycle_function_unavailable`. Run `bun test --conditions=browser` so it resolves to the client build.
+- **A DOM**: the client build needs `document` and `window`, which Bun does not provide. Register one in the same preload, for example with `@happy-dom/global-registrator`:
+
+```ts
+// preload.ts
+import { GlobalRegistrator } from '@happy-dom/global-registrator';
+import { plugin } from 'bun';
+import { sveltePlugin } from '@lostgradient/bun-plugin-svelte';
+
+GlobalRegistrator.register();
+plugin(sveltePlugin({ generate: 'client' }));
+```
+
+```toml
+# bunfig.toml
+[test]
+preload = ["./preload.ts"]
+```
+
+```ts
+// button.test.ts
+import { expect, test } from 'bun:test';
+import { flushSync, mount, unmount } from 'svelte';
+
+import Button from './button.svelte';
+
+test('mounts a component and updates the DOM', () => {
+  const target = document.createElement('div');
+  document.body.append(target);
+  const application = mount(Button, { target, props: { label: 'Clicked' } });
+
+  target.querySelector('button')!.click();
+  flushSync();
+
+  expect(target.textContent).toBe('Clicked: 1');
+  unmount(application);
+});
+```
+
+Run it with `bun test --conditions=browser`. Without the flag the import throws; without the DOM it throws `ReferenceError` for `window`.
+
 ## Options
 
 | Option            | Type                                 | Default                      | What it does                                                                                                         |
@@ -172,6 +219,10 @@ That condition applies to whichever build passes it—typically the client build
 ### TypeScript and `.svelte` imports
 
 Svelte ships an ambient `declare module '*.svelte'` in its own types, so `import Application from './application.svelte'` type-checks as long as `svelte`'s types are part of your program (importing anything from `svelte` in the same project is enough). For precise per-component prop types, use `svelte-check`, which understands component internals.
+
+Use `import type` for imports that are only types. In a component's `<script lang="ts">`, Svelte strips TypeScript itself and keeps a plain `import { Shape } from './types'` even when `Shape` is only an interface, so the bundler then fails with `No matching export` (or `SyntaxError: Export named 'Shape' not found` at runtime). Write `import type { Shape } from './types'` (or `import { type Shape }`) instead; this is Svelte's documented contract, and the plugin does not change component output. Rune modules (`.svelte.ts`) are more forgiving: the plugin trims imports that are only used as types there.
+
+Errors and warnings in a `.svelte.ts` rune module report the line and column of your original source, even when type-only declarations or comments precede them.
 
 ## Not supported
 

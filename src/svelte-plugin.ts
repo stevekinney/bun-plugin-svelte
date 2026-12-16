@@ -7,6 +7,7 @@ import {
   resolveDev,
   resolveHmr,
   resolveSide,
+  runeModuleFilter,
   validateOptions,
   type DevServerHints,
   type SvelteOptions,
@@ -19,7 +20,7 @@ import {
 
 /**
  * Create a Bun plugin that compiles Svelte 5 `.svelte` components and
- * `.svelte.(js|ts)` rune modules. Works with `Bun.build()`, the runtime
+ * `.svelte.(js|ts)` rune modules (including names like `counter.svelte.test.ts`). Works with `Bun.build()`, the runtime
  * `Bun.plugin()`, and Bun's fullstack dev server (`[serve.static]` plugins in
  * `bunfig.toml`), including HMR when the dev server requests client code.
  *
@@ -48,8 +49,15 @@ export function sveltePlugin(options: SvelteOptions = {}): BunPlugin {
       const target = config?.target;
       const dev = resolveDev(options);
       const cssRegistry = createVirtualCssRegistry();
+      // `trimUnusedImports` drops plain imports only ever used as types
+      // (`import { Shape } from './types'`), which TypeScript elides but the
+      // transpiler would otherwise keep — and which then fail to resolve at
+      // runtime because the module exports no such value. Side-effect imports
+      // and imports used as values are kept.
       const transpiler = new Bun.Transpiler(
-        target === undefined ? { loader: 'ts' } : { loader: 'ts', target },
+        target === undefined
+          ? { loader: 'ts', trimUnusedImports: true }
+          : { loader: 'ts', trimUnusedImports: true, target },
       );
 
       builder.onLoad({ filter: /\.svelte$/ }, async (args: OnLoadArgs) => {
@@ -69,7 +77,7 @@ export function sveltePlugin(options: SvelteOptions = {}): BunPlugin {
         });
       });
 
-      builder.onLoad({ filter: /\.svelte\.(js|ts)$/ }, async (args: OnLoadArgs) => {
+      builder.onLoad({ filter: runeModuleFilter }, async (args: OnLoadArgs) => {
         const hints = args as OnLoadArgs & DevServerHints;
         const source = await Bun.file(args.path).text();
 
