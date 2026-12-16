@@ -281,6 +281,25 @@ export function resolveHmr(
   return options.hmr ?? hints.hmr ?? dev;
 }
 
+/**
+ * Whether to make every element in a component carry its scoping class.
+ *
+ * Svelte puts the scoping class only on elements a selector can match, so
+ * adding a selector for a previously unstyled element changes the component's
+ * JavaScript even though the edit was CSS-only, and the dev server re-evaluates
+ * the module (losing component state) instead of only swapping the stylesheet.
+ * An empty universal rule makes every element match, so such an edit leaves the
+ * JavaScript identical. It only pays off, and is only applied, where there is a
+ * hot-reloaded client module and a separate stylesheet to swap.
+ */
+export function shouldScopeEveryElement(
+  side: GenerationSide,
+  hmr: boolean,
+  cssMode: CssMode,
+): boolean {
+  return side === 'client' && hmr && cssMode === 'external';
+}
+
 /** Apply the `compileFilename` rewrite hook, defaulting to the path unchanged. */
 export function resolveCompileFilename(options: SvelteOptions, path: string): string {
   return options.compileFilename === undefined ? path : options.compileFilename(path);

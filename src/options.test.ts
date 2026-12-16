@@ -9,6 +9,7 @@ import {
   resolveDev,
   resolveHmr,
   resolveSide,
+  shouldScopeEveryElement,
   validateOptions,
 } from './options.js';
 
@@ -315,5 +316,15 @@ describe('moduleCompilerOptions', () => {
 
   it('skips undefined values', () => {
     expect(moduleCompilerOptions({ rootDir: undefined } as any)).toEqual({});
+  });
+});
+
+describe('shouldScopeEveryElement', () => {
+  it('is true only for client code with HMR and external CSS', () => {
+    expect(shouldScopeEveryElement('client', true, 'external')).toBe(true);
+    expect(shouldScopeEveryElement('server', true, 'external')).toBe(false);
+    expect(shouldScopeEveryElement('client', false, 'external')).toBe(false);
+    expect(shouldScopeEveryElement('client', true, 'injected')).toBe(false);
+    expect(shouldScopeEveryElement('client', true, 'none')).toBe(false);
   });
 });
