@@ -1,10 +1,6 @@
 import { describe, expect, it, spyOn } from 'bun:test';
 
-import {
-  compileComponent,
-  withScopeSelector,
-  type ComponentCompileParameters,
-} from './compile-component.js';
+import { compileComponent, type ComponentCompileParameters } from './compile-component.js';
 import { rejectionMessage } from '../test/compiler-helpers.js';
 import { createVirtualCssRegistry } from './virtual-css.js';
 
@@ -136,6 +132,77 @@ describe('compileComponent', () => {
       source,
       '/app/warning.svelte',
       parameters({ warningFilter: (warning) => !warning.code.startsWith('a11y') }),
+    );
+
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('gives warningFilter warnings that still format with String()', async () => {
+    const warn = spyOn(console, 'warn').mockImplementation(() => {});
+    const source = await readFixture('warning.svelte');
+    const seen: string[] = [];
+
+    await compileComponent(
+      source,
+      '/app/warning.svelte',
+      parameters({
+        warningFilter: (warning) => {
+          const formattable: { toString(): string } = warning;
+          seen.push(formattable.toString(), JSON.stringify(warning));
+          return false;
+        },
+      }),
+    );
+
+    expect(warn).not.toHaveBeenCalled();
+    expect(seen).toHaveLength(2);
+    expect(seen[0]).toStartWith('a11y_missing_attribute: ');
+    expect(seen[0]).toContain('/app/counter.svelte:');
+    expect(JSON.parse(seen[1]!).code).toBe('a11y_missing_attribute');
+  });
+
+  it('maps an error thrown by warningFilter like a compile error', async () => {
+    const source = await readFixture('warning.svelte');
+
+    const [result] = await Promise.allSettled([
+      compileComponent(
+        source,
+        '/app/warning.svelte',
+        parameters({
+          warningFilter: () => {
+            throw 'filter blew up';
+          },
+        }),
+      ),
+    ]);
+
+    expect(result.status).toBe('rejected');
+    const reason = (result as PromiseRejectedResult).reason;
+    expect(reason).toBeInstanceOf(Error);
+    expect(reason.message).toBe('filter blew up');
+  });
+
+  it('lets the top-level warningFilter override compilerOptions.warningFilter', async () => {
+    const warn = spyOn(console, 'warn').mockImplementation(() => {});
+    const source = await readFixture('warning.svelte');
+
+    await compileComponent(
+      source,
+      '/app/warning.svelte',
+      parameters({ compilerOptions: { warningFilter: () => false }, warningFilter: () => true }),
+    );
+
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
+
+  it('still applies compilerOptions.warningFilter when there is no top-level one', async () => {
+    const warn = spyOn(console, 'warn').mockImplementation(() => {});
+    const source = await readFixture('warning.svelte');
+
+    await compileComponent(
+      source,
+      '/app/warning.svelte',
+      parameters({ compilerOptions: { warningFilter: () => false } }),
     );
 
     expect(warn).not.toHaveBeenCalled();
@@ -273,31 +340,5 @@ describe('compileComponent', () => {
       // Without the injection the new selector adds the scoping class to <p>.
       expect(after).not.toBe(before);
     });
-  });
-});
-
-describe('withScopeSelector', () => {
-  it('appends an empty universal rule inside the style block, on the same line', () => {
-    const source = '<p>x</p>\n<style>\n  p { color: red; }\n</style>\n';
-
-    expect(withScopeSelector(source)).toBe(
-      '<p>x</p>\n<style>\n  p { color: red; }\n *{}</style>\n',
-    );
-  });
-
-  it('leaves a component without styles unchanged', () => {
-    expect(withScopeSelector('<p>x</p>')).toBe('<p>x</p>');
-  });
-
-  it('does not touch a script that merely mentions a closing style tag', () => {
-    const source = '<script>const text = "</style>";</script>\n<p>{text}</p>';
-
-    expect(withScopeSelector(source)).toBe(source);
-  });
-
-  it('leaves source the parser rejects for the compiler to report', () => {
-    const source = '<p>{</p>\n<style>p { color: red; }</style>';
-
-    expect(withScopeSelector(source)).toBe(source);
   });
 });
