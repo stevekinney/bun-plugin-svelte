@@ -182,6 +182,32 @@ describe('compileComponent', () => {
     expect(reason.message).toBe('filter blew up');
   });
 
+  it('lets the top-level warningFilter override compilerOptions.warningFilter', async () => {
+    const warn = spyOn(console, 'warn').mockImplementation(() => {});
+    const source = await readFixture('warning.svelte');
+
+    await compileComponent(
+      source,
+      '/app/warning.svelte',
+      parameters({ compilerOptions: { warningFilter: () => false }, warningFilter: () => true }),
+    );
+
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
+
+  it('still applies compilerOptions.warningFilter when there is no top-level one', async () => {
+    const warn = spyOn(console, 'warn').mockImplementation(() => {});
+    const source = await readFixture('warning.svelte');
+
+    await compileComponent(
+      source,
+      '/app/warning.svelte',
+      parameters({ compilerOptions: { warningFilter: () => false } }),
+    );
+
+    expect(warn).not.toHaveBeenCalled();
+  });
+
   it('injected mode self-injects styles instead of importing CSS', async () => {
     const source = await readFixture('counter.svelte');
 

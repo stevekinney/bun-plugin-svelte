@@ -85,7 +85,8 @@ export async function compileComponent(
     scopeEveryElement: shouldScopeEveryElement(side, hmr, cssMode),
     css: cssMode === 'injected' ? 'injected' : 'external',
     filename,
-    compilerOptions,
+    compilerOptions:
+      warningFilter === undefined ? compilerOptions : withoutWarningFilter(compilerOptions),
   });
   if (!outcome.ok) throw mapCompileError(deserializeError(outcome.error), path);
 
@@ -117,4 +118,11 @@ function filterWarnings(
   } catch (error) {
     throw mapCompileError(error, path);
   }
+}
+
+/** The top-level `warningFilter` replaces one given inside `compilerOptions`, as it always has. */
+function withoutWarningFilter(compilerOptions: SvelteOptions['compilerOptions']) {
+  if (compilerOptions === undefined) return undefined;
+  const { warningFilter: _replaced, ...rest } = compilerOptions;
+  return rest;
 }
