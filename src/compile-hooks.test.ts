@@ -72,6 +72,16 @@ describe('css function', () => {
       ),
     ).toContain(`${fixture('counter.svelte')}: css hook failed: no css today`);
   });
+
+  it('names the file when the function throws a TypeError of its own', async () => {
+    const message = await rejectionMessage(
+      compiler({
+        css: (context) => (context as any).nope.x,
+      }).compileComponent({ path: fixture('counter.svelte') }),
+    );
+
+    expect(message).toContain(`${fixture('counter.svelte')}: css hook failed:`);
+  });
 });
 
 describe('preprocess', () => {

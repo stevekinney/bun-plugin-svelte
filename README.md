@@ -205,7 +205,7 @@ Rune modules (`.svelte.js`, `.svelte.ts`) receive the subset `compileModule` und
 
 ### Hooks: `preprocess` and `transform`
 
-Two hooks run around compilation, for components and rune modules alike. Each may be synchronous or return a promise, and each returns `undefined` to keep its input. A hook that throws fails the build for that file with `<path>: <hook> hook failed: <message>`, so the file is always named.
+Two hooks run around compilation, for components and rune modules alike. Each may be synchronous or return a promise, and each returns `undefined` to keep its input. A hook that throws fails the build for that file with `<path>: <hook> hook failed: <message>`, so the file is always named. The original error is kept as the wrapper's `cause`. The same wrapping applies to a `css` function (`<path>: css hook failed: <message>`), whatever it throws; a `css` function that returns an invalid mode instead fails with a `TypeError` naming the file.
 
 ```ts
 sveltePlugin({

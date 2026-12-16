@@ -126,12 +126,7 @@ export function createSvelteCompiler(options: SvelteOptions, host: CompilerHost)
     async compileComponent(request) {
       const { path, side, filename, source, transformCode } = await prepare(request, 'component');
 
-      let cssMode;
-      try {
-        cssMode = resolveCssMode(options, { path, filename, side }, hasCssLoader);
-      } catch (error) {
-        throw error instanceof TypeError ? error : mapHookError(error, 'css', path);
-      }
+      const cssMode = resolveCssMode(options, { path, filename, side }, hasCssLoader);
 
       return compileComponent(source, path, {
         side,

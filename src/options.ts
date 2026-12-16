@@ -1,7 +1,7 @@
 import type { BuildConfig } from 'bun';
 import type { CompileOptions, Warning } from 'svelte/compiler';
 
-import { isRecord } from './errors.js';
+import { isRecord, mapHookError } from './errors.js';
 
 /**
  * Matches rune modules: `.svelte.` followed by any number of extra dotted
@@ -298,7 +298,17 @@ export function resolveCssMode(
   hasCssLoader: boolean,
 ): CssMode {
   const option = options.css ?? 'external';
-  const mode = typeof option === 'function' ? option(context) : option;
+  let mode: unknown = option;
+  if (typeof option === 'function') {
+    try {
+      mode = option(context);
+    } catch (error) {
+      // Any error the user's function throws (a TypeError included) is wrapped
+      // so the build failure names the file; only the plugin's own validation
+      // below throws a bare TypeError.
+      throw mapHookError(error, 'css', context.path);
+    }
+  }
 
   if (!isCssMode(mode)) {
     throw new TypeError(
